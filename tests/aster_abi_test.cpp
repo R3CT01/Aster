@@ -1,0 +1,191 @@
+// The Aster C ABI (script/aster_abi.h): the version handshake, the host and module tables, and a
+// script compiled and run entirely through the C interface.
+#include "script/aster_abi.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+static void check(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+struct Sink {
+    std::string name;
+    float value = 0.0f;
+    int logs = 0;
+};
+
+static int setProperty(void* user, const char* name, float value, char*, size_t) {
+    auto& sink = *static_cast<Sink*>(user);
+    sink.name = name;
+    sink.value = value;
+    return 1;
+}
+
+static int getProperty(void*, const char*, float* value, char*, size_t) {
+    *value = 0.0f;
+    return 1;
+}
+
+static int checkProperty(void*, const char* module, const char* property, int, char* error, size_t errorSize) {
+    if (std::string(module) == "Test" &&
+        (std::string(property) == "value" || std::string(property) == "deep.value"))
+        return 1;
+    std::snprintf(error, errorSize, "%s.%s is not a Test property.", module, property);
+    return 0;
+}
+
+static std::string assignedObject;
+
+static int namedProperty(void*, const char* module, const char* property, int* kind, char*, size_t) {
+    if (std::string(module) == "Test" && std::string(property) == "named") {
+        *kind = 1; // an object field
+        return 1;
+    }
+    return 0;
+}
+
+static int setObject(void*, const char* name, const char* id, char*, size_t) {
+    if (std::string(name) != "Test.named") return 0;
+    assignedObject = id;
+    return 1;
+}
+
+static void logEntry(void* user, int, const char*, const char*, size_t) {
+    ++static_cast<Sink*>(user)->logs;
+}
+
+int main() {
+    check(asterAbiVersion() == ASTER_ABI_VERSION, "the library reports another ABI version");
+    Sink sink;
+    AsterHost host{};
+    host.user = &sink;
+    host.set_property = setProperty;
+    host.get_property = getProperty;
+    host.log = logEntry;
+
+    char error[512] = {};
+    check(!asterCreateLibrary(ASTER_ABI_VERSION + 1, error, sizeof(error)) &&
+          std::string(error).find("ABI mismatch") != std::string::npos,
+          "a different ABI version was accepted");
+    AsterLibrary* library = asterCreateLibrary(ASTER_ABI_VERSION, error, sizeof(error));
+    check(library, "the matching ABI version was refused");
+
+    const char* names[] = {"Test"};
+    AsterHostModules modules{};
+    modules.names = names;
+    modules.nameCount = 1;
+    modules.property = checkProperty;
+
+    const char* source = R"(include Test;
+expose float power = 3;
+expose clip wave;
+on_start { Test.value = 2; }
+on_event(value, extra) { Test.value = value + extra; }
+)";
+    AsterCompiledProgram* program = asterCompile(library, source, "abi_test.ascript", &modules, error, sizeof(error));
+    check(program, error);
+    AsterRuntimeState* state = asterCreateState();
+    check(asterInitializeFields(program, state, error, sizeof(error)), error);
+
+    // Introspection: exposed fields, hasCallback
+    AsterFieldInfo fields[4]{};
+    const size_t fieldCount = asterExposedFields(program, fields, 4);
+    check(fieldCount == 2 && std::string(fields[0].name) == "power" && fields[0].type == 0 &&
+          fields[0].defaultValue == 3.0f && std::string(fields[1].name) == "wave" && fields[1].type == 2,
+          "exposed fields did not cross the ABI");
+    check(asterHasCallback(program, ASTER_PHASE_START) && asterHasCallback(program, ASTER_PHASE_EVENT) &&
+          !asterHasCallback(program, ASTER_PHASE_UPDATE), "hasCallback reported the wrong phases");
+
+    float power = 0.0f;
+    check(asterGetVariable(state, "power", &power) && power == 3.0f, "an exposed value did not read back");
+    check(asterSetVariable(state, "power", 4.0f) && asterGetVariable(state, "power", &power) && power == 4.0f,
+          "an exposed value did not write back");
+
+    check(asterExecute(&host, library, program, state, ASTER_PHASE_START, 0, 0, error, sizeof(error)) &&
+          sink.name == "Test.value" && sink.value == 2.0f, "the start callback did not reach the host");
+    check(asterExecute(&host, library, program, state, ASTER_PHASE_EVENT, 3, 4, error, sizeof(error)) &&
+          sink.name == "Test.value" && sink.value == 7.0f, "the event payload did not reach the host");
+
+    // A broken script compiles to null, with its message in the error buffer
+    check(!asterCompile(library, "on_start { missing = 1 +; }", "bad.ascript", nullptr, error, sizeof(error)) &&
+          std::strlen(error) > 0, "a broken script compiled");
+
+    // Timers are advanced by the host
+    AsterCompiledProgram* timerProgram = asterCompile(library, R"(on_start { timer("tick", 0.2); }
+on_update(deltaTime) { if (timerFinished("tick") == 1) { Test.value = 9; } }
+)", "timer.ascript", &modules, error, sizeof(error));
+    check(timerProgram, error);
+    AsterRuntimeState* timerState = asterCreateState();
+    sink.value = 0.0f;
+    check(asterExecute(&host, library, timerProgram, timerState, ASTER_PHASE_START, 0, 0, error, sizeof(error)), error);
+    asterAdvanceTimers(timerState, 0.3f);
+    check(asterExecute(&host, library, timerProgram, timerState, ASTER_PHASE_UPDATE, 0.016f, 0, error, sizeof(error)) &&
+          sink.value == 9.0f, "the timer did not fire through the ABI");
+
+    // Path modules (Ui.hud.clicked) and named property assignment (Camera.target = field) cross too
+    {
+        const char* pathModules[] = {"Test"};
+        AsterHostModules rich = modules;
+        rich.pathModules = pathModules;
+        rich.pathModuleCount = 1;
+        rich.named_property = namedProperty;
+        AsterCompiledProgram* richProgram = asterCompile(library,
+            "include Test;\nexpose object holder;\nfloat x = 0;\n"
+            "on_start { Test.deep.value = 2; x = Test.deep.value; Test.named = holder; }\n",
+            "rich.ascript", &rich, error, sizeof(error));
+        check(richProgram, error);
+        AsterRuntimeState* richState = asterCreateState();
+        asterSetObjectReference(richState, "holder", "id-b");
+        assignedObject.clear();
+        host.set_object = setObject;
+        check(asterExecute(&host, library, richProgram, richState, ASTER_PHASE_START, 0, 0, error, sizeof(error)) &&
+              sink.name == "Test.deep.value" && sink.value == 2.0f && assignedObject == "id-b",
+              "path modules or named properties did not cross the ABI");
+        asterDestroyState(richState);
+        asterFreeProgram(richProgram);
+    }
+
+    // Introspection: source, modules, states, transitions, assignments and block ends cross too
+    {
+        AsterCompiledProgram* info = asterCompile(library,
+            "include Test;\nstate Move = locomotion;\nstate Run = locomotion;\n"
+            "transition Move -> Run when (Test.value > 1) fade 0.3;\n"
+            "on_start { if (Test.value > 0) { Test.value = 2; } }\n",
+            "info.ascript", &modules, error, sizeof(error));
+        check(info, error);
+        check(std::string(asterSource(info)).find("on_start") != std::string::npos,
+              "the source did not cross the ABI");
+        const char* moduleNames[4] = {};
+        check(asterModules(info, moduleNames, 4) == 1 && std::string(moduleNames[0]) == "Test",
+              "the modules did not cross the ABI");
+        AsterStateInfo stateInfos[4]{};
+        check(asterStates(info, stateInfos, 4) == 2 && std::string(stateInfos[0].name) == "Move" &&
+              stateInfos[0].statementEnd > stateInfos[0].statementBegin, "the states did not cross the ABI");
+        AsterTransitionInfo transitionInfos[2]{};
+        check(asterTransitions(info, transitionInfos, 2) == 1 && std::string(transitionInfos[0].from) == "Move" &&
+              std::string(transitionInfos[0].to) == "Run" && transitionInfos[0].fade == 0.3f &&
+              std::string(transitionInfos[0].condition) == "Test.value > 1",
+              "the transitions did not cross the ABI");
+        AsterAssignmentInfo assignmentInfos[4]{};
+        check(asterAssignments(info, assignmentInfos, 4) == 1 && assignmentInfos[0].conditionCount == 1,
+              "the assignments did not cross the ABI");
+        AsterConditionInfo conditionInfos[4]{};
+        check(asterConditions(info, conditionInfos, 4) == 1 &&
+              std::string(conditionInfos[0].text) == "Test.value > 0", "the conditions did not cross the ABI");
+        size_t blockStart = 0, blockUpdate = 0;
+        asterBlockEnds(info, &blockStart, &blockUpdate);
+        check(blockStart != SIZE_MAX && blockUpdate == SIZE_MAX, "the block ends did not cross the ABI");
+        asterFreeProgram(info);
+    }
+
+    asterDestroyState(timerState);
+    asterFreeProgram(timerProgram);
+    asterDestroyState(state);
+    asterFreeProgram(program);
+    asterDestroyLibrary(library);
+    return 0;
+}
