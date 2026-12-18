@@ -43,10 +43,17 @@ add_executable(aster_cli tools/aster.cpp)
 target_link_libraries(aster_cli PRIVATE aster_packages aster)
 set_target_properties(aster_cli PROPERTIES OUTPUT_NAME aster PDB_NAME aster_cli)
 
+# ---- Examples ------------------------------------------------------------------------------------
+# A minimal game-engine host: a Transform module, an attached script, the frame loop and the
+# Inspector field dump. It doubles as a smoke test of the C ABI.
+add_executable(aster_host_example examples/engine_host.cpp)
+target_link_libraries(aster_host_example PRIVATE aster)
+
 # ---- Tests ---------------------------------------------------------------------------------------
 option(ASTER_BUILD_TESTS "Build the language's tests" ON)
 if (ASTER_BUILD_TESTS)
     enable_testing()
+    add_test(NAME host_example COMMAND aster_host_example)
     add_executable(aster_abi_test tests/aster_abi_test.cpp)
     target_link_libraries(aster_abi_test PRIVATE aster)
     add_test(NAME aster_abi COMMAND aster_abi_test)

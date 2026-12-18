@@ -11,6 +11,7 @@ src/script/aster_abi.{h,cpp}      the C ABI over it
 src/packages/                    the package manager (semver, manifests, zips, roots)
 tools/aster.cpp                  the command line
 tools/host_modules.h             the CLI's generic host surface (engine modules as stubs)
+examples/engine_host.cpp         a minimal game-engine host on the C ABI
 tests/                           the ABI and package tests
 docs/                            this documentation
 ```

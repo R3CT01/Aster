@@ -1,5 +1,7 @@
 # Aster
 
+[![build](https://github.com/R3CT01/Aster/actions/workflows/build.yml/badge.svg)](https://github.com/R3CT01/Aster/actions/workflows/build.yml)
+
 > Aster is a small embeddable scripting language - a ready-made script layer for C/C++-backed
 > applications, where the host decides what a script can touch.
 
@@ -88,7 +90,9 @@ This produces:
 
 - `aster_core.lib` - the static language, for hosts that embed it,
 - `aster.dll` - the shared language a toolchain folder holds,
-- `aster.exe` - the command line.
+- `aster.exe` - the command line,
+- `aster_host_example.exe` - a minimal game-engine host (`examples/engine_host.cpp`): a
+  `Transform` module, an attached script, the frame loop and the Inspector field dump.
 
 ## Command line
 

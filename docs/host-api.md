@@ -30,6 +30,10 @@ same script share the program and each have their own state.
 
 ## Quick start
 
+A complete runnable host lives in `examples/engine_host.cpp` (built as
+`aster_host_example.exe`): a `Transform` module, a script attached to an object, the frame loop
+and the Inspector field dump. The example below is the reduced version.
+
 ```c
 #include "script/aster_abi.h"
 
