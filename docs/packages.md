@@ -93,16 +93,8 @@ It writes three artifacts to `out\packages\`:
 
 The version comes from the `VERSION` file at the repository root.
 
-Installing on a fresh machine (which has no `aster` yet):
-
-1. **Unzip** the `.zip` and run `install.ps1` (it copies the toolchain to
-   `%APPDATA%\Aster\toolchains\aster\<version>` and offers to add it to `PATH`), or copy the folder
-   there yourself. This is the bootstrap: no CLI needed.
-2. **Or** put the standalone `.exe` on `PATH` first, then:
-
-```powershell
-aster package install aster-0.1.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
-```
+The three install routes (zip + `install.ps1`, the standalone CLI then `aster package install`, or
+a manual unzip) are walked through in [install.md](install.md).
 
 Once an `aster` is on `PATH`, the CLI and the package manager are the same tool - there is nothing
 extra to install (unlike Python and pip).

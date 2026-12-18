@@ -99,6 +99,18 @@ This produces:
 
 `tools/package_toolchain.ps1` packs the distributable toolchain (the DLL, the CLI, the headers, the libraries and these docs) into an installable `.asterpkg` - see [docs/packages.md](docs/packages.md).
 
+## Install
+
+Three ways in, all ending in the same toolchain folder (`aster.dll`, `aster.exe`, headers, libraries, docs):
+
+1. **Zip + installer** - unzip `aster-<version>-<platform>.zip` and run `install.ps1`. Works with no Aster on the machine; it installs into `%APPDATA%\Aster\toolchains\aster\<version>` and offers to add it to `PATH`.
+2. **CLI + package manager** - put the standalone `.exe` on `PATH`, then
+   `aster package install aster-<version>-<platform>.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"`.
+3. **Manual** - unzip the package into `%APPDATA%\Aster\toolchains\aster\<version>\` (or anywhere and set `ASTER_LANGUAGE` to its `aster.dll`).
+
+The full walkthrough - including how the engine finds it, verifying, and uninstalling - is in
+[`docs/install.md`](docs/install.md).
+
 ## Command line
 
 ```text
@@ -139,6 +151,7 @@ tables.
 
 | Document | Contents |
 | --- | --- |
+| [docs/install.md](docs/install.md) | installing Aster (three routes), the engine's search paths, uninstalling |
 | [docs/language.md](docs/language.md) | the language reference: syntax, values, statements, callbacks, classes |
 | [docs/host-api.md](docs/host-api.md) | the C ABI: handles, functions, host and module tables |
 | [docs/cpp-api.md](docs/cpp-api.md) | the C++ API for hosts that link the static language |
