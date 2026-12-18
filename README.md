@@ -1,19 +1,80 @@
 # Aster
 
-The Aster language: a small scripting language with a C ABI that hosts (such as games and
-editors) embed. This repository is the language itself - compiler, VM, the ABI, the command line
-and the toolchain package manager. Engine-specific modules (cameras, animation, UI, ...) are the
-host's business and live with the host, not here.
+> Aster is a small embeddable scripting language - a ready-made script layer for C/C++-backed
+> applications, where the host decides what a script can touch.
 
-## Layout
+Aster gives an application a scripting layer without building one: a compiler and VM, classes,
+interfaces and structs, strings, vectors and groups, callback phases, an animation-style state
+machine, exposed fields, named timers and a package manager - behind a versioned C ABI. The
+language core knows nothing about the host. Cameras, animation, UI, files: all of it is described
+by the application that embeds Aster.
 
 ```text
-src/script/aster_script.{h,cpp}   the language: lexer, parser, compiler, VM
-src/script/aster_abi.{h,cpp}      the C ABI hosts call through (versioned, opaque handles)
-src/packages/                    toolchain / library packaging: manifests, semver, zip installs
-tools/aster.cpp                  the command line
-tests/                           the ABI and package tests
+ your application (C / C++ / Rust / ...)
+        │
+        │  host table: what scripts can touch        module table: what they may include
+        ▼
+    aster.dll ── compile ──▶ program   (immutable, shared by every instance)
+        │        state   ──▶ instance  (fields, variables, timers, state machine)
+        │        execute ──▶ on_start / on_update / on_enter / on_exit / on_event
+        ▼
+   your callbacks
 ```
+
+## Why Aster
+
+- **No language to invent.** Grammar, compiler, VM, value model and an ABI are already here.
+- **The host stays in charge.** A script can only touch what you expose - properties, objects,
+  clips, states, other scripts - through plain C callbacks.
+- **No rebuild per script change.** Logic lives in `.ascript` files the application compiles at
+  runtime.
+- **One program, many instances.** A compiled program is immutable; each object gets its own
+  runtime state.
+- **Built for behavior.** Callback phases, a state machine, exposed fields for an editor UI,
+  timers, and an instruction budget so a runaway script cannot hang the host.
+
+## A taste
+
+```text
+include Animation;
+include Ui;
+
+expose float speed = 2;
+expose clip run;
+expose object target;
+
+state Idle = locomotion;
+state Running = run;
+transition any -> Running when (speed > 2) fade 0.25;
+
+on_start {
+    Animation.run = run;
+    Ui.lantern = 0.5;
+}
+
+on_update(deltaTime) {
+    if (speed > 3) { timer("fast", 0.5); }
+    if (timerFinished("fast") == 1) { log("running fast at " + speed); }
+    Animation.moveSpeed = speed;
+}
+
+on_event(value) {
+    if (value == 1) { speed = 4; }
+}
+```
+
+## Features
+
+| | |
+| --- | --- |
+| Callbacks | `on_start`, `on_update(deltaTime)`, `on_enter`, `on_exit`, `on_event(value[, extra])` |
+| Values | numbers, `string`, `vec`, `group`, `object`, `clip`, class instances |
+| Declarations | typed members, locals and parameters; `public` / `private`; `const`; `enum` |
+| Objects | classes, inheritance, interfaces, copyable structs, `new`, `this`, `super` |
+| Structure | `namespace`, `switch`, `while`, `for`, `for ... in`, `break`, `continue` |
+| Behavior | `state` / `transition ... when (...) fade ...`, exposed fields, named timers |
+| Built-ins | `Math`, `log` / `warning` / `error`, `assert`, `set_slider`, `vec(...)`, `group(...)` |
+| Safety | declared names only, host-validated properties, a 100000-instruction budget per callback |
 
 ## Build
 
@@ -42,9 +103,48 @@ aster package check [--root <dir>]                     dependency consistency
 aster version                                         the language ABI version
 ```
 
+`aster check --json` is what editors use:
+
+```json
+{"file":"Assets\\Scripts\\HudDemo.ascript","diagnostics":[
+  {"file":"Assets\\Scripts\\HudDemo.ascript","line":9,"severity":"error",
+   "message":"'direction' is not declared. Declare it first: float direction = ...;"}]}
+```
+
 ## Embedding
 
-`src/script/aster_abi.h` is the whole surface: create a library handle, compile source into an
-immutable program, create a runtime state, and execute callback phases with a host table that
-tells the language what the host can do. The ABI is versioned; a host checks `asterAbiVersion`
-before anything else.
+The C ABI is the stable boundary. `src/script/aster_abi.h` is the whole surface; a host:
+
+```c
+AsterLibrary* library = asterCreateLibrary(ASTER_ABI_VERSION, error, sizeof(error));
+AsterCompiledProgram* program = asterCompile(library, source, path, &modules, error, sizeof(error));
+AsterRuntimeState* state = asterCreateState();
+asterInitializeFields(program, state, error, sizeof(error));
+asterExecute(&host, library, program, state, ASTER_PHASE_START, 0, 0, error, sizeof(error));
+```
+
+See [`docs/host-api.md`](docs/host-api.md) for the full walkthrough, including the host and module
+tables.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/language.md](docs/language.md) | the language reference: syntax, values, statements, callbacks, classes |
+| [docs/host-api.md](docs/host-api.md) | the C ABI: handles, functions, host and module tables |
+| [docs/cpp-api.md](docs/cpp-api.md) | the C++ API for hosts that link the static language |
+| [docs/cli.md](docs/cli.md) | the `aster` command line |
+| [docs/packages.md](docs/packages.md) | the package manifest, install roots and resolver |
+| [docs/architecture.md](docs/architecture.md) | how the repository and the compiler/VM are built |
+
+## Layout
+
+```text
+src/script/     the language and its C ABI
+src/packages/   the package manager
+tools/          the command line and the editor integrations
+tests/          ABI and package tests
+docs/           documentation
+```
+
+The language is ABI 1. A host checks `asterAbiVersion` before calling anything else.

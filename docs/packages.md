@@ -1,0 +1,93 @@
+# Packages and toolchains
+
+Aster packages are zips of scripts (and optionally a language library) described by a manifest.
+The same format carries project libraries and the Aster toolchain itself.
+
+## The manifest: `package.aster`
+
+```text
+package "mygame.hud"
+version 1.2.0
+kind library
+require aster >=0.1
+require engine >=0.8
+depend "mygame.core" >=1.0 <2.0
+```
+
+| Line | Meaning |
+| --- | --- |
+| `package "name"` | the package name: lowercase letters, digits, `.`, `_`, `-` (up to 128) |
+| `version 1.2.3` | semantic version |
+| `kind library` | a library of scripts (the default) |
+| `kind toolchain` | a language toolchain: carries the Aster library |
+| `require aster <range>` | the language version it needs |
+| `require engine <range>` | the host module surface it needs |
+| `depend "name" <range>` | another package it needs |
+
+Version ranges: `*` (anything), `1.2.3` (exactly), `>=1.0 <2.0`, `>1.0.0`, `<=2.0.0`, `^1.2.0`
+(`>=1.2.0 <2.0.0`), `~1.2.0` (`>=1.2.0 <1.3.0`). Several tokens combine - all must hold.
+
+## A package on disk
+
+```text
+mygame.hud/
+    package.aster
+    init.ascript          # optional: runs on `import mygame.hud`
+    hud/
+        widgets.ascript
+        theme.ascript
+```
+
+The package name is the folder's dotted name: `include mygame.hud as hud;` resolves
+`mygame.hud/init.ascript` (or `mygame.hud/helpers.ascript` for `mygame.hud.helpers`).
+
+## Installing
+
+```powershell
+> aster package build mygame.hud
+Built mygame.hud-1.2.0.asterpkg
+
+> aster package install mygame.hud-1.2.0.asterpkg
+Installed into C:\dev\Aster-Engine\engine\Packages (packages.lock)
+
+> aster package list
+mygame.hud 1.2.0
+
+> aster package check
+OK
+```
+
+`install` unpacks into the root, checks the dependency ranges against what is already installed,
+and rewrites the lockfile. `--root` changes the root (default `./Packages`). Installing a package
+whose dependency ranges cannot be met fails with the conflict chain and changes nothing.
+
+## Where things live
+
+```text
+<project>/Packages/                        project libraries (one version per name)
+<project>/packages.lock                    the resolved versions (and hashes)
+%APPDATA%/Aster/packages/                   user-level libraries
+%APPDATA%/Aster/toolchains/aster/<version>/ the Aster language, several versions side by side
+```
+
+Toolchain folders hold the language library (`aster.dll` / `libaster.so`). A host that loads the
+language searches version folders highest version first, so several language versions can coexist
+and a project picks one.
+
+## Safety
+
+Unpacking is defensive: absolute paths, `..` entries, symlinks and oversized entries are rejected,
+a total size cap applies, the lockfile hash is verified, and the archive is unpacked into a
+temporary folder and renamed into place.
+
+## Resolution
+
+Dependency resolution is a small backtracking resolver over semantic version ranges: it picks one
+version per package, highest first, and undoes a choice when constraints conflict. The lockfile
+pins the result so every machine opens the project identically.
+
+## As a library
+
+`src/packages/` is also a C++ library (`aster_packages`) for hosts that want the same behavior:
+`VersionRange`, `PackageManifest`, `ZipArchive`, `PackageManager` and the root helpers in
+`package_roots.h`.
