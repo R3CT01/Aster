@@ -1,0 +1,197 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Aster",
+  "scopeName": "source.aster",
+  "fileTypes": ["aster"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#numbers" },
+    { "include": "#functions" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.aster",
+          "begin": "//",
+          "beginCaptures": { "0": { "name": "punctuation.definition.comment.aster" } },
+          "end": "$"
+        },
+        {
+          "name": "comment.block.aster",
+          "begin": "/\\*",
+          "beginCaptures": { "0": { "name": "punctuation.definition.comment.begin.aster" } },
+          "end": "\\*/",
+          "endCaptures": { "0": { "name": "punctuation.definition.comment.end.aster" } }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.aster",
+          "begin": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.aster" } },
+          "end": "\"|$",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.aster" } },
+          "patterns": [{ "name": "constant.character.escape.aster", "match": "\\\\[n\\\\\"]" }]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(expose)\\s+(float|object|clip)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "storage.modifier.aster" },
+            "2": { "name": "storage.type.aster" },
+            "3": { "name": "variable.other.member.aster" }
+          }
+        },
+        {
+          "match": "\\b(on_start|on_update|on_enter|on_exit|on_event)\\b(?=\\s*[({]|\\s*$)",
+          "name": "support.function.lifecycle.aster"
+        },
+        {
+          "match": "\\b(class|interface|struct|enum)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "storage.type.aster" },
+            "2": { "name": "entity.name.type.aster" }
+          }
+        },
+        {
+          "match": "\\b(namespace)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)",
+          "captures": {
+            "1": { "name": "storage.type.namespace.aster" },
+            "2": { "name": "entity.name.namespace.aster" }
+          }
+        },
+        {
+          "match": "\\b(state)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.animation.aster" },
+            "2": { "name": "entity.name.label.aster" }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "storage.modifier.aster" },
+            "2": { "name": "variable.other.constant.aster" }
+          }
+        },
+        {
+          "match": "\\b(new)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "storage.modifier.aster" },
+            "2": { "name": "entity.name.type.aster" }
+          }
+        },
+        {
+          "match": "\\b(public|private)\\s+(?:(float|int|string|vec|group|object)\\s+)?([A-Za-z_]\\w*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "storage.modifier.aster" },
+            "2": { "name": "storage.type.aster" },
+            "3": { "name": "entity.name.function.aster" }
+          }
+        },
+        {
+          "match": "\\b(float|int|string|vec|group|object)\\s+([A-Za-z_]\\w*)\\s*=",
+          "captures": {
+            "1": { "name": "storage.type.aster" },
+            "2": { "name": "variable.other.aster" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.import.aster",
+          "match": "(?<![\\w.])(?:include|from|as)\\b"
+        },
+        {
+          "name": "keyword.control.aster",
+          "match": "(?<![\\w.])(?:if|else|return|while|for|break|continue|switch|case|default)\\b"
+        },
+        {
+          "name": "keyword.control.animation.aster",
+          "match": "(?<![\\w.])(?:state|transition|when|locomotion)\\b|(?<![\\w.])fade(?=\\s+[-.0-9])|(?<![\\w.])any(?=\\s*->)"
+        },
+        {
+          "name": "storage.modifier.aster",
+          "match": "(?<![\\w.])(?:public|private|expose|new)\\b"
+        },
+        {
+          "name": "variable.language.aster",
+          "match": "(?<![\\w.])(?:this|super|deltaTime)\\b"
+        },
+        {
+          "name": "constant.language.boolean.aster",
+          "match": "(?<![\\w.])(?:true|false)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.aster",
+          "match": "(?<![\\w.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?(?!\\w)"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.aster",
+          "match": "(?<![\\w.])(?:log|warning|error|set_slider|timer|timerFinished|vec|assert)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.aster",
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.aster",
+          "match": "->|==|!=|<=|>=|&&|\\|\\||[=+*/<>-]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.aster",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.aster",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.aster",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.block.aster",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.section.parens.aster",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.section.brackets.aster",
+          "match": "[\\[\\]]"
+        }
+      ]
+    }
+  }
+}

@@ -9,3 +9,9 @@ build/
 *.user
 Thumbs.db
 .DS_Store
+
+# Editor extension build output
+tools/vs-aster/AsterVsix/bin/
+tools/vs-aster/AsterVsix/obj/
+tools/vs-aster/*.vsix
+tools/vscode-aster/*.vsix

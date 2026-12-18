@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>content</key>
+	<string>transition ${1:any} -&gt; ${2:Move} when (${3:Animation.speed &gt; 2}) fade ${4:0.25};$0</string>
+	<key>name</key>
+	<string>State transition</string>
+	<key>scope</key>
+	<string>source.aster</string>
+	<key>tabTrigger</key>
+	<string>transition</string>
+</dict>
+</plist>

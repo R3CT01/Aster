@@ -1,0 +1,59 @@
+{
+  "name": "aster",
+  "displayName": "Aster",
+  "description": "Aster language support for .aster files: highlighting, snippets and diagnostics.",
+  "version": "0.1.0",
+  "publisher": "aster-engine",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "icon": "icon.png",
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:aster"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/R3CT01/Aster.git",
+    "directory": "tools/vscode-aster"
+  },
+  "files": [
+    "extension.js",
+    "icon.png",
+    "language-configuration.json",
+    "syntaxes/aster.tmLanguage.json",
+    "snippets/aster.json"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "aster",
+        "aliases": ["Aster", "aster"],
+        "extensions": [".aster"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "aster",
+        "scopeName": "source.aster",
+        "path": "./syntaxes/aster.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "aster",
+        "path": "./snippets/aster.json"
+      }
+    ],
+    "configuration": {
+      "title": "Aster",
+      "properties": {
+        "aster.cliPath": {
+          "type": "string",
+          "default": "aster",
+          "description": "The Aster command line (aster.exe) used for diagnostics. It must support 'aster check --json <file>'."
+        }
+      }
+    }
+  }
+}

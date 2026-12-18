@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>content</key>
+	<string>expose float ${1:amount} = ${2:5};$0</string>
+	<key>name</key>
+	<string>Exposed number</string>
+	<key>scope</key>
+	<string>source.aster</string>
+	<key>tabTrigger</key>
+	<string>expose-float</string>
+</dict>
+</plist>

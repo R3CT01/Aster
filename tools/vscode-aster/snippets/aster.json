@@ -1,0 +1,42 @@
+{
+  "Start callback": {
+    "prefix": "on_start",
+    "body": ["on_start {", "\t$0", "}"],
+    "description": "Run once when the script starts."
+  },
+  "Update callback": {
+    "prefix": "on_update",
+    "body": ["on_update(deltaTime) {", "\t$0", "}"],
+    "description": "Run once per frame."
+  },
+  "Event callback": {
+    "prefix": "on_event",
+    "body": ["on_event(${1:value}) {", "\t$0", "}"],
+    "description": "Run when an event / marker fires."
+  },
+  "Animation state": {
+    "prefix": "state",
+    "body": ["state ${1:Move} = ${2:locomotion};$0"],
+    "description": "Declare a state: a clip field, or locomotion for the Idle / Walk blend."
+  },
+  "State transition": {
+    "prefix": "transition",
+    "body": ["transition ${1:any} -> ${2:Move} when (${3:speed > 2}) fade ${4:0.25};$0"],
+    "description": "Take a transition when its condition holds."
+  },
+  "Exposed number": {
+    "prefix": "expose-float",
+    "body": ["expose float ${1:amount} = ${2:5};$0"],
+    "description": "Expose a number to the host."
+  },
+  "Exposed clip": {
+    "prefix": "expose-clip",
+    "body": ["expose clip ${1:idle};$0"],
+    "description": "Expose an animation clip field."
+  },
+  "Script import": {
+    "prefix": "include-script",
+    "body": ["include ${1:health} as ${2:hp};$0"],
+    "description": "Import the public members of another script."
+  }
+}
