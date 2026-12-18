@@ -1,7 +1,6 @@
 # Build output
 out/
 build/
-*.vsix
 
 # Editor / OS noise
 .vs/
