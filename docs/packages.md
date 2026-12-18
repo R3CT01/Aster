@@ -61,6 +61,36 @@ OK
 and rewrites the lockfile. `--root` changes the root (default `./Packages`). Installing a package
 whose dependency ranges cannot be met fails with the conflict chain and changes nothing.
 
+## Toolchain packages
+
+A toolchain is a package with `kind toolchain`: the language DLL, the CLI, the headers and the libraries. Unlike a library it installs **side by side by version** (`<root>/<version>/`), because a host may pick any installed language version - and it writes no lockfile.
+
+```text
+aster-0.1.0-windows-x64.asterpkg
+    package.aster          package "aster" / version 0.1.0 / kind toolchain
+    aster.dll              the language
+    aster.exe              the command line
+    include/script/        aster_script.h, aster_abi.h
+    include/stdlib/        std.h
+    lib/                   aster_core.lib, aster_packages.lib, aster_std.lib
+    docs/                  this documentation
+```
+
+`tools/package_toolchain.ps1` assembles it from a build folder:
+
+```powershell
+.\tools\package_toolchain.ps1                  # builds out\packages\aster-<version>-<platform>.asterpkg
+.\tools\package_toolchain.ps1 -NoTest          # skip the install check
+```
+
+and it installs into the place the engine's loader searches:
+
+```powershell
+aster package install aster-0.1.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
+```
+
+The version comes from the `VERSION` file at the repository root.
+
 ## Where things live
 
 ```text

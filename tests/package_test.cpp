@@ -221,6 +221,20 @@ int main(int argc, char** argv) try {
               "toolchain versions are not highest first");
     }
 
+    // ---- Toolchain packages install side by side by version (the loader's layout)
+    {
+        PackageManager toolchains(scratch / "toolchain-install");
+        const auto zip = scratch / "aster-0.1.0.zip";
+        writeFile(zip, makeZip({{"package.aster", "package \"aster\"\nversion 0.1.0\nkind toolchain\n"},
+                                 {"aster.dll", "not really a library"}}, true));
+        check(toolchains.install(zip, error), error.c_str());
+        check(std::filesystem::exists(scratch / "toolchain-install" / "0.1.0" / "aster.dll"),
+              "a toolchain did not install into its version folder");
+        check(!std::filesystem::exists(toolchains.lockPath()), "a toolchain wrote a lockfile");
+        const auto versions = package_roots::installedToolchains(scratch / "toolchain-install");
+        check(versions.size() == 1 && versions[0].filename() == "0.1.0", "the installed toolchain is not found");
+    }
+
     // ---- Consistency across the whole root
     check(manager.consistent(error), error.c_str());
     {

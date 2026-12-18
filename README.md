@@ -97,6 +97,8 @@ This produces:
 - `aster_host_example.exe` - a minimal game-engine host (`examples/engine_host.cpp`): a
   `Transform` module, an attached script, the frame loop and the Inspector field dump.
 
+`tools/package_toolchain.ps1` packs the distributable toolchain (the DLL, the CLI, the headers, the libraries and these docs) into an installable `.asterpkg` - see [docs/packages.md](docs/packages.md).
+
 ## Command line
 
 ```text

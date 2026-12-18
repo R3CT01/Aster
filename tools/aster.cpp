@@ -408,7 +408,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return 1;
         }
-        std::printf("Installed into %s (%s)\n", root.string().c_str(), manager.lockPath().filename().string().c_str());
+        std::printf("Installed into %s\n", root.string().c_str());
         return 0;
     }
     if (args[1] == "list") {

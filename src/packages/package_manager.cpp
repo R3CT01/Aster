@@ -137,9 +137,13 @@ bool PackageManager::install(const std::filesystem::path& zip, std::string& erro
         }
     }
 
-    // Unpack beside the destination, then swap it in
-    const std::filesystem::path destination = root_ / manifest.name;
-    const std::filesystem::path staging = root_ / (".install-" + manifest.name);
+    // Unpack beside the destination, then swap it in. Toolchains live side by side by version
+    // (the loader searches <root>/<version>/aster.dll); libraries keep one version per name.
+    const std::string folder = manifest.kind == PackageManifest::Kind::Toolchain
+        ? manifest.version.text()
+        : manifest.name;
+    const std::filesystem::path destination = root_ / folder;
+    const std::filesystem::path staging = root_ / (".install-" + folder);
     std::error_code ec;
     std::filesystem::remove_all(staging, ec);
     std::filesystem::create_directories(staging, ec);
@@ -173,7 +177,8 @@ bool PackageManager::install(const std::filesystem::path& zip, std::string& erro
         discard();
         return false;
     }
-    return writeLock(error);
+    // A toolchain root is a set of versions, not a resolved dependency graph: no lockfile.
+    return manifest.kind == PackageManifest::Kind::Toolchain ? true : writeLock(error);
 }
 
 bool PackageManager::build(const std::filesystem::path& folder, const std::filesystem::path& output,
