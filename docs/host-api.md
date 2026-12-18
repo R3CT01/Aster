@@ -178,6 +178,20 @@ int asterAccessPublic(const AsterHost* host, AsterLibrary* library, const AsterC
 boundary, updating `wasInside` in place. `asterAccessPublic` reads, writes or calls a public
 member of another script's state (`ASTER_ACCESS_READ`, `_WRITE`, `_CALL`, `_RESOLVE`).
 
+## The entry point
+
+```c
+int asterHasEntry(const AsterCompiledProgram* program);
+int asterCallEntry(const AsterHost* host, AsterLibrary* library,
+                   const AsterCompiledProgram* program, AsterRuntimeState* state,
+                   const char* const* arguments, size_t count, char* error, size_t errorSize);
+```
+
+A script may declare `public entry() { ... }` or `public entry(group args) { ... }` - the
+command line's `main`. `asterHasEntry` says whether it does; `asterCallEntry` runs it with the
+arguments as a group of strings. The CLI calls it instead of the start phase, then keeps running
+update frames. A host that does not care simply never calls it.
+
 ## Introspection (editor tools)
 
 ```c
@@ -258,6 +272,34 @@ typedef struct AsterHost {
 | `enter_state` | the state machine entered a state (fade its clip in, the others out) |
 | `access_script` | imported members of another script (`include health as hp; hp.heal();`) |
 | `log` | `log` / `warning` / `error` statements (levels `ASTER_LOG`, `ASTER_WARNING`, `ASTER_ERROR`) |
+| `call` | host functions: `Module.function(args)` |
+
+### Host functions
+
+`call` receives the module and function names, the arguments as `AsterValue`s, and fills the
+result:
+
+```c
+typedef struct AsterValue {
+    int kind;          // ASTER_VALUE_NUMBER (0) or ASTER_VALUE_TEXT (1)
+    float number;
+    const char* text;  // only valid during the call; the language copies it
+} AsterValue;
+
+static int callHost(void* user, const char* module, const char* function,
+                    const AsterValue* args, size_t count, AsterValue* result,
+                    char* error, size_t errorSize) {
+    if (strcmp(module, "io") != 0 || strcmp(function, "println") != 0) return 0;
+    printf("%s\n", count && args[0].kind == ASTER_VALUE_TEXT ? args[0].text : "");
+    result->kind = ASTER_VALUE_NUMBER;
+    result->number = 0;
+    return 1;
+}
+```
+
+Only numbers, strings and object references cross; a vector, group or class instance is a
+runtime error. The Aster standard library (`src/stdlib/`, the `aster_std` target) implements
+`io`, `file`, `os` and `time` this way.
 
 Unset callbacks: a missing `set_property` ignores a write, but a missing `get_property`, `set_clip`
 or `get_clip` is a script error when the script reads or writes that value - install the callbacks
@@ -281,7 +323,20 @@ typedef struct AsterHostModules {
                           char* error, size_t errorSize);
     int (*resolve_module)(void*, const char* name, char* source, size_t sourceSize,
                           char* path, size_t pathSize, char* error, size_t errorSize);
+    const AsterHostFunction* functions;
+    size_t functionCount;
 } AsterHostModules;
+```
+
+`functions` declares the host functions a script may call, so a typo or a wrong argument count
+is a compile error:
+
+```c
+typedef struct AsterHostFunction {
+    const char* module;   // "io"
+    const char* name;     // "println"
+    int minArgs, maxArgs;
+} AsterHostFunction;
 ```
 
 - `names` - the modules a script may `include` (`Camera`, `Animation`, ...).

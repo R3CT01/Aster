@@ -74,8 +74,11 @@ on_event(value) {
 | Declarations | typed members, locals and parameters; `public` / `private`; `const`; `enum` |
 | Objects | classes, inheritance, interfaces, copyable structs, `new`, `this`, `super` |
 | Structure | `namespace`, `switch`, `while`, `for`, `for ... in`, `break`, `continue` |
+| Errors | `throw expression;` and `try { } catch (message) { }` |
 | Behavior | `state` / `transition ... when (...) fade ...`, exposed fields, named timers |
 | Built-ins | `Math`, `log` / `warning` / `error`, `assert`, `set_slider`, `vec(...)`, `group(...)` |
+| Standard library | `io`, `file`, `os`, `time` - host modules, shipped as `aster_std` |
+| Entry point | `public entry()` / `entry(group args)` as the command line's `main` |
 | Safety | declared names only, host-validated properties, a 100000-instruction budget per callback |
 
 ## Build
@@ -97,7 +100,7 @@ This produces:
 ## Command line
 
 ```text
-aster run <file.ascript> [--frames N] [--dt seconds]   run a script
+aster run <file.ascript> [arguments...] [--frames N]   run a script
 aster test [folder]                                   run every *.test.ascript under it
 aster check <file.ascript> [--json]                    compile only, report diagnostics
 aster package install <file.asterpkg> [--root <dir>]   install a package
@@ -151,4 +154,4 @@ tests/          ABI and package tests
 docs/           documentation
 ```
 
-The language is ABI 1. A host checks `asterAbiVersion` before calling anything else.
+The language is ABI 2. A host checks `asterAbiVersion` before calling anything else.

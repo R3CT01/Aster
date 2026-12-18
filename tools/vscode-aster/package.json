@@ -2,7 +2,7 @@
   "name": "aster",
   "displayName": "Aster",
   "description": "Aster language support for .aster files: highlighting, snippets and diagnostics.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "aster-engine",
   "engines": {
     "vscode": "^1.85.0"

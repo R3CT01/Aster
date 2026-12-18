@@ -27,6 +27,11 @@ target_compile_definitions(aster_shared PRIVATE ASTER_SHARED_BUILD)
 # The exe is also called aster: keep their program databases apart.
 set_target_properties(aster_shared PROPERTIES OUTPUT_NAME aster PDB_NAME aster_shared)
 
+# ---- The standard library: Io, File, Os and Time as host modules ---------------------------------
+add_library(aster_std STATIC src/stdlib/std.cpp)
+target_include_directories(aster_std PUBLIC src)
+target_link_libraries(aster_std PUBLIC aster)
+
 # ---- The package manager: manifests, versions, zip installs --------------------------------------
 add_library(aster_packages STATIC
     src/packages/semver.cpp
@@ -40,7 +45,7 @@ target_link_libraries(aster_packages PUBLIC libdeflate::libdeflate_static)
 
 # ---- The command line: run / test / check, package install / list / check -------------------------
 add_executable(aster_cli tools/aster.cpp)
-target_link_libraries(aster_cli PRIVATE aster_packages aster)
+target_link_libraries(aster_cli PRIVATE aster_packages aster_std)
 set_target_properties(aster_cli PROPERTIES OUTPUT_NAME aster PDB_NAME aster_cli)
 
 # ---- Examples ------------------------------------------------------------------------------------
@@ -61,4 +66,8 @@ if (ASTER_BUILD_TESTS)
     add_executable(package_test tests/package_test.cpp)
     target_link_libraries(package_test PRIVATE aster_packages)
     add_test(NAME packages COMMAND package_test "${CMAKE_CURRENT_BINARY_DIR}/package_test_scratch")
+
+    add_executable(std_test tests/std_test.cpp)
+    target_link_libraries(std_test PRIVATE aster_std)
+    add_test(NAME std COMMAND std_test "${CMAKE_CURRENT_BINARY_DIR}/std_test_scratch")
 endif()

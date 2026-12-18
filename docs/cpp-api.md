@@ -59,6 +59,8 @@ ok = AsterScriptCompiler::updateStates(*program, state, 1.0f / 60.0f, bindings, 
 | `hasCallback(program, phase)` | whether a phase has code |
 | `dispatchTriggerBoundary(...)` | run `on_enter` / `on_exit` on a trigger crossing |
 | `accessPublic(...)` | read / write / call another script's public member |
+| `hasEntry(program)` | whether it declares `entry() { }` or `entry(group args) { }` |
+| `callEntry(program, state, arguments, bindings, output, found, error)` | run it with the arguments as a group |
 
 There is also a convenience `execute` overload taking lambdas instead of an
 `AsterScriptBindings` struct (`SliderSetter`, `ObjectSetter`).
@@ -135,6 +137,30 @@ These return references owned by the program: keep it alive while you use them.
 `AsterScriptBindings` is the runtime side: `set`, `setObject`, `get`, `setClip`, `getClip`,
 `enterState`, `accessScript` - the same callbacks as the C ABI's host table, as
 `std::function`s.
+
+Host functions are declared and implemented the same way:
+
+```cpp
+AsterModuleRules rules;
+rules.functions.push_back({"io", "println", 1, 1});   // Module.function, min/max args
+
+AsterScriptBindings bindings;
+bindings.callHost = [](const std::string& module, const std::string& function,
+                       const std::vector<AsterScriptValue>& args, AsterScriptValue& result,
+                       std::string& error) {
+    if (module == "io" && function == "println") {
+        std::printf("%s\n", args[0].kind == AsterScriptValue::Kind::Text ? args[0].text.c_str() : "");
+        result = AsterScriptValue{};   // the number 0
+        return true;
+    }
+    error = "Unknown host function.";
+    return false;
+};
+```
+
+`AsterScriptValue` carries a number or text (`Kind::Number` / `Kind::Text`); only those cross a
+host call. The `aster_std` target (`src/stdlib/`) is a ready-made implementation of `io`, `file`,
+`os` and `time` for hosts that want them.
 
 ## State and values
 

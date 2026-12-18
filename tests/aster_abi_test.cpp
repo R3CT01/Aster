@@ -3,10 +3,14 @@
 #include "script/aster_abi.h"
 
 #include <cstdint>
+#ifdef _DEBUG
+#include <crtdbg.h>
+#endif
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 static void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
@@ -16,7 +20,37 @@ struct Sink {
     std::string name;
     float value = 0.0f;
     int logs = 0;
+    std::string call;              // the last host function, "Module.function"
+    std::vector<std::string> callArgs; // its arguments as text, copied during the call
 };
+
+static std::string callText;
+
+static int hostCall(void* user, const char* module, const char* function, const AsterValue* args,
+                    size_t count, AsterValue* result, char*, size_t) {
+    auto& sink = *static_cast<Sink*>(user);
+    sink.call = std::string(module) + "." + function;
+    sink.callArgs.clear();
+    for (size_t i = 0; i < count; ++i) {
+        if (args[i].kind == ASTER_VALUE_TEXT && args[i].text) {
+            sink.callArgs.emplace_back(args[i].text);
+        } else {
+            char buffer[32];
+            std::snprintf(buffer, sizeof(buffer), "%g", args[i].number);
+            sink.callArgs.emplace_back(buffer);
+        }
+    }
+    if (sink.call == "Test.greet") {
+        callText = "hi " + (sink.callArgs.empty() ? std::string() : sink.callArgs[0]);
+        result->kind = ASTER_VALUE_TEXT;
+        result->text = callText.c_str();
+        return 1;
+    }
+    result->kind = ASTER_VALUE_NUMBER;
+    result->number = 42;
+    result->text = nullptr;
+    return 1;
+}
 
 static int setProperty(void* user, const char* name, float value, char*, size_t) {
     auto& sink = *static_cast<Sink*>(user);
@@ -58,7 +92,7 @@ static void logEntry(void* user, int, const char*, const char*, size_t) {
     ++static_cast<Sink*>(user)->logs;
 }
 
-int main() {
+static int run() {
     check(asterAbiVersion() == ASTER_ABI_VERSION, "the library reports another ABI version");
     Sink sink;
     AsterHost host{};
@@ -66,6 +100,7 @@ int main() {
     host.set_property = setProperty;
     host.get_property = getProperty;
     host.log = logEntry;
+    host.call = hostCall;
 
     char error[512] = {};
     check(!asterCreateLibrary(ASTER_ABI_VERSION + 1, error, sizeof(error)) &&
@@ -75,10 +110,13 @@ int main() {
     check(library, "the matching ABI version was refused");
 
     const char* names[] = {"Test"};
+    const AsterHostFunction testFunctions[] = {{"Test", "add", 2, 2}, {"Test", "greet", 1, 1}};
     AsterHostModules modules{};
     modules.names = names;
     modules.nameCount = 1;
     modules.property = checkProperty;
+    modules.functions = testFunctions;
+    modules.functionCount = 2;
 
     const char* source = R"(include Test;
 expose float power = 3;
@@ -182,10 +220,90 @@ on_update(deltaTime) { if (timerFinished("tick") == 1) { Test.value = 9; } }
         asterFreeProgram(info);
     }
 
+    // Host functions: Module.function(args) crosses the ABI with numbers and text
+    {
+        AsterCompiledProgram* calls = asterCompile(library,
+            "include Test;\n"
+            "on_start { float x = Test.add(2, 3); string s = Test.greet(\"you\"); Test.value = x; }\n",
+            "calls.ascript", &modules, error, sizeof(error));
+        check(calls, error);
+        AsterRuntimeState* callState = asterCreateState();
+        check(asterExecute(&host, library, calls, callState, ASTER_PHASE_START, 0, 0, error, sizeof(error)),
+              error);
+        check(sink.call == "Test.greet" && sink.callArgs.size() == 1 && sink.callArgs[0] == "you" &&
+              sink.value == 42.0f, "the host function did not cross the ABI");
+        asterDestroyState(callState);
+        asterFreeProgram(calls);
+    }
+
+    // entry(group args): the command line's main
+    {
+        check(!asterHasEntry(program), "a script without entry reported one");
+        AsterCompiledProgram* entryProgram = asterCompile(library,
+            "include Test;\npublic entry(group args) { Test.value = args.length; }\n",
+            "entry.ascript", &modules, error, sizeof(error));
+        check(entryProgram && asterHasEntry(entryProgram), "entry was not found");
+        AsterRuntimeState* entryState = asterCreateState();
+        const char* values[] = {"one", "two", "three"};
+        check(asterCallEntry(&host, library, entryProgram, entryState, values, 3, error, sizeof(error)) &&
+              sink.value == 3.0f, "entry did not receive its group");
+        asterDestroyState(entryState);
+        asterFreeProgram(entryProgram);
+    }
+
+    // Exception handling: try / catch takes errors from its block, from called functions and from
+    // the runtime itself; an uncaught one still fails the callback
+    {
+        AsterCompiledProgram* exceptions = asterCompile(library,
+            "include Test;\n"
+            "public inner() { throw \"inner\"; }\n"
+            "on_start {\n"
+            "    float caught = 0;\n"
+            "    try { throw \"boom\"; } catch (message) { caught = caught + 1; }\n"
+            "    try { inner(); } catch (message) { caught = caught + 1; }\n"
+            "    try { float x = 1 / 0; } catch (message) { caught = caught + 1; }\n"
+            "    try { } catch (message) { caught = caught + 10; }\n"
+            "    Test.value = caught;\n"
+            "}\n",
+            "exceptions.ascript", &modules, error, sizeof(error));
+        check(exceptions, error);
+        AsterRuntimeState* exceptionState = asterCreateState();
+        sink.value = 0.0f;
+        check(asterExecute(&host, library, exceptions, exceptionState, ASTER_PHASE_START, 0, 0, error, sizeof(error)) &&
+              sink.value == 3.0f, "try / catch did not take the errors");
+        asterDestroyState(exceptionState);
+        asterFreeProgram(exceptions);
+        AsterCompiledProgram* uncaught = asterCompile(library, "on_start { throw \"uncaught\"; }\n",
+                                                      "uncaught.ascript", nullptr, error, sizeof(error));
+        check(uncaught, error);
+        AsterRuntimeState* uncaughtState = asterCreateState();
+        check(!asterExecute(&host, library, uncaught, uncaughtState, ASTER_PHASE_START, 0, 0, error, sizeof(error)) &&
+              std::string(error).find("uncaught") != std::string::npos, "an uncaught throw did not fail");
+        asterDestroyState(uncaughtState);
+        asterFreeProgram(uncaught);
+    }
+
     asterDestroyState(timerState);
     asterFreeProgram(timerProgram);
     asterDestroyState(state);
     asterFreeProgram(program);
     asterDestroyLibrary(library);
     return 0;
+}
+
+int main() {
+#ifdef _DEBUG
+    // A failed check or a debug STL assertion prints instead of opening a dialog (CI has no one
+    // to click it).
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
+    try {
+        return run();
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
 }

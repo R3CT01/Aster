@@ -8,6 +8,7 @@ boundary hosts use, `docs/host-api.md`.
 ```text
 src/script/aster_script.{h,cpp}   the language: lexer, parser, compiler, VM
 src/script/aster_abi.{h,cpp}      the C ABI over it
+src/stdlib/                      the standard library (io, file, os, time) as host modules
 src/packages/                    the package manager (semver, manifests, zips, roots)
 tools/aster.cpp                  the command line
 tools/host_modules.h             the CLI's generic host surface (engine modules as stubs)

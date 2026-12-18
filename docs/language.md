@@ -282,6 +282,28 @@ Notes:
   when it has ended (then the timer is gone) and 0 before. The host ages timers once per frame.
 - Top-level statements (outside any callback) compile into the start phase.
 
+## Exception handling
+
+```text
+try {
+    file.readText("save.txt");
+} catch (message) {
+    log("could not read the save: " + message);
+}
+
+throw "something went wrong";
+```
+
+- `try { ... } catch (name) { ... }` runs the block; if anything inside fails, the block stops, the
+  stack unwinds to the try, and `name` (a string local) holds the error message.
+- What is caught: `throw`, `assert`, runtime errors (division by zero, an undeclared read, a bad
+  property), host-function failures, and errors from functions called inside the block.
+- Exactly one `catch`, no `finally` yet. A caught error is handled: it is not reported to the
+  host's log. An uncaught one stops the callback as before.
+- `throw expression;` raises the expression's text. A `throw` in a catch block propagates outward.
+- `break` / `continue` out of a try close its handler; `return` leaves the function (and its
+  handlers) behind.
+
 ## Callbacks
 
 The host drives a script through callback phases:
@@ -296,6 +318,23 @@ The host drives a script through callback phases:
 
 Callbacks are declared only at the top level. The host decides whether and when each runs
 (`asterExecute` and friends, `docs/host-api.md`).
+
+### The entry point
+
+A script may declare an entry function instead:
+
+```text
+include io;
+
+public entry(group args) {
+    io.println("arguments: " + args.length);
+}
+```
+
+`entry()` or `entry(group args)` is the command line's `main`: it receives the arguments given
+after the script file. It is a host convention, not a keyword - a host chooses whether to call it
+(`asterCallEntry`), and the `aster` CLI runs it instead of the start phase. `public` is required
+for it to parse as a declaration.
 
 ## The animation state machine
 
@@ -333,6 +372,32 @@ include mygame.hud as hud;             // a package / static module by dotted na
 
 The modules a host offers are its business: a pure Aster host has none, and `include Camera;`
 is then an error.
+
+### Host functions
+
+A host may also offer functions on its modules, called as `Module.function(arguments...)`:
+
+```text
+include io;
+include file;
+
+on_start {
+    io.println("hello");
+    file.writeText("save.txt", "hello");
+}
+```
+
+They are the host's own code (the C ABI call hook), checked at compile time against what the host
+declared. The Aster standard library ships `io`, `file`, `os` and `time`:
+
+| Module | Functions |
+| --- | --- |
+| `io` | `print(value)`, `println(value)`, `eprintln(value)` |
+| `file` | `readText(path)`, `writeText(path, text)`, `exists(path)`, `remove(path)` |
+| `os` | `cwd()`, `env(name)`, `argument(index)`, `argumentCount()`, `exit(code)` |
+| `time` | `now()`, `sleep(seconds)` |
+
+Only numbers, strings and object references can be passed to a host function.
 
 ## Math
 

@@ -85,6 +85,30 @@ AsterScriptBindings bindingsFrom(const AsterHost& host) {
             error = message;
             return false;
         };
+    if (host.call)
+        bindings.callHost = [host](const std::string& module, const std::string& function,
+                                   const std::vector<AsterScriptValue>& args, AsterScriptValue& result,
+                                   std::string& error) {
+            std::vector<AsterValue> values(args.size());
+            for (size_t i = 0; i < args.size(); ++i) {
+                const bool text = args[i].kind == AsterScriptValue::Kind::Text;
+                values[i].kind = text ? ASTER_VALUE_TEXT : ASTER_VALUE_NUMBER;
+                values[i].number = args[i].number;
+                values[i].text = text ? args[i].text.c_str() : nullptr;
+            }
+            AsterValue out{};
+            char message[512] = {};
+            if (!host.call(host.user, module.c_str(), function.c_str(), values.data(), values.size(),
+                           &out, message, sizeof(message))) {
+                error = message;
+                return false;
+            }
+            result.kind = out.kind == ASTER_VALUE_TEXT ? AsterScriptValue::Kind::Text
+                                                       : AsterScriptValue::Kind::Number;
+            result.number = out.number;
+            if (out.text) result.text = out.text;
+            return true;
+        };
     return bindings;
 }
 
@@ -139,6 +163,12 @@ AsterModuleRules modulesFrom(const AsterHostModules* modules) {
             path = pathBuffer.data();
             return true;
         };
+    for (size_t i = 0; table.functions && i < table.functionCount; ++i) {
+        const AsterHostFunction& function = table.functions[i];
+        rules.functions.push_back({function.module ? function.module : "",
+                                   function.name ? function.name : "",
+                                   function.minArgs, function.maxArgs});
+    }
     return rules;
 }
 
@@ -339,6 +369,37 @@ extern "C" int asterAccessPublic(const AsterHost* host, AsterLibrary* library,
     forwardLogs(host, logs, error, errorSize);
     if (!ok) copyError(message.empty() ? "Access failed." : message, error, errorSize);
     return ok ? 1 : 0;
+}
+
+extern "C" int asterHasEntry(const AsterCompiledProgram* program) {
+    return program && AsterScriptCompiler::hasEntry(*program->program) ? 1 : 0;
+}
+
+extern "C" int asterCallEntry(const AsterHost* host, AsterLibrary*, const AsterCompiledProgram* program,
+                              AsterRuntimeState* state, const char* const* arguments, size_t count,
+                              char* error, size_t errorSize) {
+    if (!program || !state) {
+        copyError("asterCallEntry needs a program and a state.", error, errorSize);
+        return 0;
+    }
+    std::vector<std::string> values;
+    for (size_t i = 0; i < count; ++i) values.emplace_back(arguments && arguments[i] ? arguments[i] : "");
+    const AsterScriptBindings bindings = host ? bindingsFrom(*host) : AsterScriptBindings{};
+    std::vector<AsterLogEntry> logs;
+    std::string message;
+    bool found = false;
+    const bool ok = AsterScriptCompiler::callEntry(*program->program, state->state, values, bindings,
+                                                   logs, found, message);
+    forwardLogs(host, logs, error, errorSize);
+    if (!found) {
+        copyError("The script has no entry function.", error, errorSize);
+        return 0;
+    }
+    if (!ok) {
+        copyError(message.empty() ? "entry failed." : message, error, errorSize);
+        return 0;
+    }
+    return 1;
 }
 
 extern "C" size_t asterExposedFields(const AsterCompiledProgram* program, AsterFieldInfo* fields,

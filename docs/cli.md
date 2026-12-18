@@ -15,9 +15,11 @@ aster test [folder] [--frames N] [--dt seconds]
 aster check <file.ascript> [--json]
 ```
 
-- **`run`** compiles a script with stub engine modules (their values are remembered, states and
-  clip layers do nothing, no other script is attached), runs the start phase and then `N` update
-  frames (default 0) at `--dt` seconds each (default 1/60).
+- **`run`** compiles a script with stub engine modules and the standard library (`io`, `file`,
+  `os`, `time`; `file` is unrestricted). It runs `entry(...)` when the script declares it, else the
+  start phase, then `N` update frames (default 0) at `--dt` seconds each (default 1/60). Arguments
+  after the file reach the script (`entry(group args)`, `os.argument(i)`), and `os.exit(code)` sets
+  the process exit code.
 - **`test`** runs every `*.test.ascript` under `folder` (default: the current directory), each on
   its own, and prints `PASS` / `FAIL`. A failure is an error or a failed `assert`. It exits 1 when
   any test failed.
@@ -41,7 +43,13 @@ Assets/Scripts/LocomotionController.ascript: OK
   {"file":"Assets\\Scripts\\HudDemo.ascript","line":9,"severity":"error",
    "message":"'direction' is not declared. Declare it first: float direction = ...;"}]}
 
+> aster run demo.ascript one two
+arguments: 2
+written by Aster
+cwd: C:\dev\Aster
+
 > aster run Assets/Scripts/FollowCamera.ascript --frames 60
+
 > aster test Assets/Scripts
 PASS Animation.test.ascript
 FAIL Movement.test.ascript
@@ -49,7 +57,22 @@ FAIL Movement.test.ascript
 2 test(s), 1 failed
 
 > aster version
-Aster language ABI 1
+Aster language ABI 2
+```
+
+`demo.ascript` is a script with an entry point:
+
+```text
+include io;
+include file;
+include os;
+
+public entry(group args) {
+    io.println("arguments: " + args.length);
+    file.writeText("hello.txt", "written by Aster");
+    io.println(file.readText("hello.txt"));
+    io.println("cwd: " + os.cwd());
+}
 ```
 
 The JSON form is what the VS Code and Visual Studio plugins consume: one object per check, with

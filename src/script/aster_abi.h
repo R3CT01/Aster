@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-#define ASTER_ABI_VERSION 1u
+#define ASTER_ABI_VERSION 2u
 
 #if defined(_WIN32) && defined(ASTER_SHARED_BUILD)
 #define ASTER_API __declspec(dllexport)
@@ -29,6 +29,22 @@ typedef struct AsterLibrary AsterLibrary;
 typedef struct AsterCompiledProgram AsterCompiledProgram;
 typedef struct AsterRuntimeState AsterRuntimeState;
 
+// A value crossing a host function call: a number, or text (strings and object ids). `text` is
+// NUL-terminated and only valid during the call - the language copies it before returning.
+typedef struct AsterValue {
+    int kind; // ASTER_VALUE_NUMBER or ASTER_VALUE_TEXT
+    float number;
+    const char* text;
+} AsterValue;
+enum { ASTER_VALUE_NUMBER = 0, ASTER_VALUE_TEXT = 1 };
+
+// A host function a script may call as Module.function(args).
+typedef struct AsterHostFunction {
+    const char* module;
+    const char* name;
+    int minArgs, maxArgs;
+} AsterHostFunction;
+
 // What the engine can do for a script (the C form of AsterScriptBindings).
 typedef struct AsterHost {
     void* user; // passed back to every callback
@@ -41,6 +57,9 @@ typedef struct AsterHost {
     int (*access_script)(void* user, const char* script, const char* member, const char* target,
                          int access, float* value, float delta, char* error, size_t errorSize);
     void (*log)(void* user, int level, const char* message, const char* source, size_t line);
+    // A host function call (Module.function(args)). Fills `result` and returns 1 on success.
+    int (*call)(void* user, const char* module, const char* function, const AsterValue* args,
+                size_t count, AsterValue* result, char* error, size_t errorSize);
 } AsterHost;
 
 // The host's module surface, needed at compile time (the C form of AsterModuleRules). Null
@@ -65,6 +84,9 @@ typedef struct AsterHostModules {
     // Writes NUL-terminated text into the buffers; null keeps such includes as runtime imports.
     int (*resolve_module)(void* user, const char* name, char* source, size_t sourceSize,
                           char* path, size_t pathSize, char* error, size_t errorSize);
+    // Host functions scripts may call, with their argument counts.
+    const AsterHostFunction* functions;
+    size_t functionCount;
 } AsterHostModules;
 
 // Callback phases (matches AsterScriptPhase). For ASTER_PHASE_UPDATE `argument` is deltaTime; for
@@ -143,6 +165,15 @@ ASTER_API int asterDispatchTriggerBoundary(const AsterHost* host, const AsterCom
 ASTER_API int asterAccessPublic(const AsterHost* host, AsterLibrary* library, const AsterCompiledProgram* program,
                       AsterRuntimeState* state, const char* member, int access, float* value,
                       float deltaTime, char* error, size_t errorSize);
+
+// The entry point convention: a script may declare `entry() { ... }` or
+// `entry(group args) { ... }` (the command line's main). hasEntry says whether it does;
+// callEntry runs it with the arguments. Returns 1 when it ran.
+ASTER_API int asterHasEntry(const AsterCompiledProgram* program);
+ASTER_API int asterCallEntry(const AsterHost* host, AsterLibrary* library,
+                             const AsterCompiledProgram* program, AsterRuntimeState* state,
+                             const char* const* arguments, size_t count,
+                             char* error, size_t errorSize);
 
 // A program's exposed fields and clip slots, for the Inspector. Call with null to get the count;
 // the strings belong to the program. `type` is 0 float, 1 object, 2 clip.

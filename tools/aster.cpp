@@ -7,6 +7,7 @@
 #include "packages/package_manifest.h"
 #include "packages/package_roots.h"
 #include "script/aster_abi.h"
+#include "stdlib/std.h"
 #include "host_modules.h"
 
 #include <algorithm>
@@ -27,7 +28,8 @@ int usage() {
                 "  package build <folder> [--out <file.asterpkg>]       pack a package folder\n"
                 "  package list [--root <folder>]                      the installed packages\n"
                 "  package check [--root <folder>]                     dependency consistency\n"
-                "  run <file.ascript> [--frames N] [--dt seconds]       run a script (N updates, default 0)\n"
+                "  run <file.ascript> [arguments...] [--frames N] [--dt seconds]\n"
+                "                                                     run a script (N updates, default 0)\n"
                 "  test [folder] [--frames N] [--dt seconds]            run every *.test.ascript under it\n"
                 "  check <file.ascript> [--json]                        compile only, report diagnostics\n"
                 "  version                                            the language ABI version\n"
@@ -47,6 +49,7 @@ struct Console {
     std::unordered_map<std::string, std::string> clips;   // clip field -> asset
     std::vector<std::filesystem::path> scriptRoots;       // dotted imports: project script folders
     std::vector<std::filesystem::path> packageRoots;      // ... and installed package folders
+    aster_std::Host standard;                            // Io, File, Os and Time
 };
 
 int consoleSet(void* user, const char* name, float value, char*, size_t) {
@@ -90,6 +93,22 @@ void consoleLog(void*, int level, const char* message, const char* source, size_
     std::printf("[%s] %s (%s:%zu)\n", tag, message ? message : "", source ? source : "", line);
 }
 
+int consoleCall(void* user, const char* module, const char* function, const AsterValue* args,
+                size_t count, AsterValue* result, char* error, size_t errorSize) {
+    return static_cast<Console*>(user)->standard.call(module, function, args, count, result, error, errorSize);
+}
+
+// The engine module stubs plus the standard library's modules and functions.
+AsterModuleRules commandLineRules() {
+    AsterModuleRules rules = commandLineModuleRules();
+    for (const AsterHostFunction& function : aster_std::functions()) {
+        rules.functions.push_back({function.module, function.name, function.minArgs, function.maxArgs});
+        if (std::find(rules.names.begin(), rules.names.end(), function.module) == rules.names.end())
+            rules.names.push_back(function.module);
+    }
+    return rules;
+}
+
 // A dotted include (`include mygame.hud as hud;`) is a static module: the package's source is
 // compiled into this script under the alias.
 int consoleResolveModule(void* user, const char* name, char* source, size_t sourceSize, char* path,
@@ -116,9 +135,11 @@ int consoleResolveModule(void* user, const char* name, char* source, size_t sour
 struct RunResult {
     bool ok = true;
     std::string error;
+    int exitCode = -1; // os.exit's code, when the script asked to stop
 };
 
-RunResult runScript(const std::filesystem::path& file, int frames, float dt) {
+RunResult runScript(const std::filesystem::path& file, int frames, float dt,
+                    const std::vector<std::string>& arguments) {
     RunResult result;
     std::ifstream input(file, std::ios::binary);
     if (!input) {
@@ -143,11 +164,12 @@ RunResult runScript(const std::filesystem::path& file, int frames, float dt) {
         return result;
     };
     // The engine's module names are known (so `include Camera;` works); the values are stubs.
-    AsterModuleRules rules = commandLineModuleRules();
+    AsterModuleRules rules = commandLineRules();
     std::vector<const char*> names, slots;
     for (const std::string& name : rules.names) names.push_back(name.c_str());
     for (const std::string& slot : rules.clipSlots) slots.push_back(slot.c_str());
     Console console;
+    console.standard.arguments = arguments;
     console.scriptRoots = {std::filesystem::current_path() / "Assets" / "Scripts",
                            std::filesystem::current_path() / "Scripts"};
     console.packageRoots = {package_roots::projectPackages(std::filesystem::current_path()),
@@ -159,6 +181,8 @@ RunResult runScript(const std::filesystem::path& file, int frames, float dt) {
     modules.clipSlots = slots.data();
     modules.clipSlotCount = slots.size();
     modules.resolve_module = consoleResolveModule;
+    modules.functions = aster_std::functions().data();
+    modules.functionCount = aster_std::functions().size();
 
     AsterCompiledProgram* program = asterCompile(library, text.c_str(), pathText.c_str(), &modules,
                                                  error, sizeof(error));
@@ -177,22 +201,33 @@ RunResult runScript(const std::filesystem::path& file, int frames, float dt) {
     host.enter_state = consoleEnterState;
     host.access_script = consoleAccessScript;
     host.log = consoleLog;
+    host.call = consoleCall;
 
     AsterRuntimeState* state = asterCreateState();
     auto finishState = [&](bool ok, const std::string& why) {
         asterDestroyState(state);
         return finishProgram(ok, why);
     };
-    if (!asterInitializeFields(program, state, error, sizeof(error)) ||
-        !asterExecute(&host, library, program, state, ASTER_PHASE_START, 0.0f, 0.0f, error, sizeof(error)))
+    if (!asterInitializeFields(program, state, error, sizeof(error)))
+        return finishState(false, *error ? std::string(error) : "The script's fields failed to initialize.");
+    if (asterHasEntry(program)) {
+        // entry(group args) is the script's main: run it instead of the start phase.
+        std::vector<const char*> values;
+        for (const std::string& argument : arguments) values.push_back(argument.c_str());
+        if (!asterCallEntry(&host, library, program, state, values.data(), values.size(), error, sizeof(error)))
+            return finishState(false, *error ? std::string(error) : "The script's entry failed.");
+    } else if (!asterExecute(&host, library, program, state, ASTER_PHASE_START, 0.0f, 0.0f, error, sizeof(error))) {
         return finishState(false, *error ? std::string(error) : "The script failed at startup.");
-    for (int frame = 0; frame < frames; ++frame) {
+    }
+    for (int frame = 0; frame < frames && console.standard.exitCode < 0; ++frame) {
         asterAdvanceTimers(state, dt);
         if (!asterExecute(&host, library, program, state, ASTER_PHASE_UPDATE, dt, 0.0f, error, sizeof(error)) ||
             !asterUpdateStates(&host, library, program, state, dt, error, sizeof(error)))
             return finishState(false, *error ? std::string(error) : "The script failed while updating.");
     }
-    return finishState(true, {});
+    RunResult finished = finishState(true, {});
+    finished.exitCode = console.standard.exitCode;
+    return finished;
 }
 
 std::string jsonEscape(const std::string& text) {
@@ -240,7 +275,7 @@ int checkScript(const std::filesystem::path& file, bool json) {
                            std::filesystem::current_path() / "Scripts"};
     console.packageRoots = {package_roots::projectPackages(std::filesystem::current_path()),
                             package_roots::userPackages()};
-    AsterModuleRules rules = commandLineModuleRules();
+    AsterModuleRules rules = commandLineRules();
     rules.resolveModule = [&](const std::string& name, std::string& source, std::string& path,
                               std::string& error) {
         const std::filesystem::path resolved = package_roots::resolveModule(name, console.scriptRoots, console.packageRoots);
@@ -288,7 +323,7 @@ int testScripts(const std::filesystem::path& folder, int frames, float dt) {
     std::sort(files.begin(), files.end());
     int failed = 0;
     for (const std::filesystem::path& file : files) {
-        const RunResult result = runScript(file, frames, dt);
+        const RunResult result = runScript(file, frames, dt, {});
         const std::string name = utf8(std::filesystem::relative(file, folder, ec));
         if (result.ok) {
             std::printf("PASS %s\n", name.c_str());
@@ -336,13 +371,14 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (args[0] == "run") {
-        if (args.size() != 2) return usage();
-        const RunResult result = runScript(std::filesystem::u8path(args[1]), frames, dt);
+        if (args.size() < 2) return usage();
+        const std::vector<std::string> scriptArguments(args.begin() + 2, args.end());
+        const RunResult result = runScript(std::filesystem::u8path(args[1]), frames, dt, scriptArguments);
         if (!result.ok) {
             std::fprintf(stderr, "%s\n", result.error.c_str());
             return 1;
         }
-        return 0;
+        return result.exitCode >= 0 ? result.exitCode : 0;
     }
     if (args[0] == "test") {
         if (args.size() > 2) return usage();

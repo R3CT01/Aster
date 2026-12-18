@@ -8,6 +8,7 @@
     { "include": "#strings" },
     { "include": "#declarations" },
     { "include": "#keywords" },
+    { "include": "#modules" },
     { "include": "#numbers" },
     { "include": "#functions" },
     { "include": "#operators" },
@@ -117,7 +118,7 @@
         },
         {
           "name": "keyword.control.aster",
-          "match": "(?<![\\w.])(?:if|else|return|while|for|break|continue|switch|case|default)\\b"
+          "match": "(?<![\\w.])(?:if|else|return|while|for|break|continue|switch|case|default|try|catch|throw)\\b"
         },
         {
           "name": "keyword.control.animation.aster",
@@ -134,6 +135,14 @@
         {
           "name": "constant.language.boolean.aster",
           "match": "(?<![\\w.])(?:true|false)\\b"
+        }
+      ]
+    },
+    "modules": {
+      "patterns": [
+        {
+          "name": "support.type.module.aster",
+          "match": "(?<![\\w.])(?:io|file|os|time)\\b(?=\\s*[.;]|\\s+as\\b)"
         }
       ]
     },

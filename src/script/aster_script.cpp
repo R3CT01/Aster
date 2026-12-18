@@ -18,12 +18,13 @@
 enum class AsterValueType : uint8_t { Float, Int, String, Vec, Group, Object };
 
 enum class Op {
-    Literal, LiteralString, Load, LoadSlot, StoreSlot, DeclareLocal, DeltaTime, EventValue, EventExtra, StartTimer, TimerFinished, Store, SetProperty, SetObjectProperty, GetProperty, SetClipProperty, GetClipProperty,
+    Literal, LiteralString, Load, LoadSlot, StoreSlot, DeclareLocal, DeltaTime, EventValue, EventExtra, StartTimer, TimerFinished, Store, SetProperty, SetObjectProperty, GetProperty, SetClipProperty, GetClipProperty, HostCall,
     NewInstance, GetField, SetField, CallMethod, MakeVec, GetVec, SetVec, VecLength, MakeGroup, GroupAdd, GroupLength, GroupGet, GroupSet, GroupRemove, GroupInsert, GroupContains, StringLength, StringIndex, Assert, CopyValue, LoadObject, StoreObject, SetObjectValue,
     Math,
     Log, LogValue, Negate, Not, Add, Subtract, Multiply, Divide, Truncate,
     Equal, Unequal, Greater, Less, GreaterEqual, LessEqual, Jump, JumpIfFalse, JumpIfTrue,
-    ReadScript, WriteScript, CallScript, CallLocal, Discard, Return
+    ReadScript, WriteScript, CallScript, CallLocal, Discard, Return,
+    TryBegin, TryEnd, Throw
 };
 
 // Math.<name>: the language's own math library (no host needed)
@@ -261,7 +262,7 @@ bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 bool reservedWord(std::string_view name) {
     constexpr std::string_view words[] = {
         "public", "private", "class", "return", "include", "expose", "state", "transition", "if", "else",
-        "while", "for", "break", "continue", "this", "namespace", "enum", "const", "switch", "case", "default", "assert", "super", "interface", "struct",
+        "while", "for", "break", "continue", "this", "namespace", "enum", "const", "switch", "case", "default", "assert", "super", "interface", "struct", "try", "catch", "throw",
         "on_start", "on_update", "on_enter", "on_exit", "on_event", "deltaTime", "true", "false", "log", "warning", "error", "set_slider", "timer", "timerFinished"
     };
     return std::find(std::begin(words), std::end(words), name) != std::end(words);
@@ -386,6 +387,8 @@ private:
         if (command == "const") return constStatement(statementLine);
         if (command == "assert") return assertStatement(statementLine);
         if (command == "switch") return switchStatement(statementLine);
+        if (command == "try") return tryStatement(statementLine);
+        if (command == "throw") return throwStatement(statementLine);
         // group[index] = value;
         if (position_ < source_.size() && source_[position_] == '[') {
             AsterValueType indexed = AsterValueType::Float;
@@ -826,6 +829,52 @@ private:
         return true;
     }
 
+    // try { ... } catch (message) { ... }
+    bool tryStatement(size_t statementLine) {
+        spaces();
+        if (!take('{')) return fail("Expected '{' after try.", statementLine);
+        const size_t begin = emit(Op::TryBegin);
+        ++handlerDepth_;
+        if (!parseBlock(statementLine)) return false;
+        --handlerDepth_;
+        emit(Op::TryEnd);
+        const size_t skip = emit(Op::Jump);
+        (*code_)[begin].target = code_->size();
+        spaces();
+        if (!keywordAtPosition("catch")) return fail("Expected catch after the try block.", statementLine);
+        position_ += 5;
+        spaces();
+        if (!take('(')) return fail("Expected '(message)' after catch.", statementLine);
+        spaces();
+        const std::string name = identifier();
+        if (name.empty() || reservedWord(name))
+            return fail("Expected a name to bind the error message to.", statementLine);
+        spaces();
+        if (!take(')')) return fail("Expected ')' after the catch name.", statementLine);
+        spaces();
+        if (!take('{')) return fail("Expected '{' after catch.", statementLine);
+        // The runtime pushed the message: declare it as a string local for the catch block.
+        localScopes_.emplace_back();
+        const int slot = localSlots_++;
+        localScopes_.back().push_back({name, slot, AsterValueType::String});
+        code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(slot)});
+        const bool ok = parseBlock(statementLine);
+        localScopes_.pop_back();
+        if (!ok) return false;
+        (*code_)[skip].target = code_->size();
+        return true;
+    }
+
+    // throw expression;   raises a script error the nearest catch can take
+    bool throwStatement(size_t statementLine) {
+        spaces();
+        if (!expression()) return false;
+        spaces();
+        if (!take(';')) return fail("Expected ';' after throw.", statementLine);
+        emit(Op::Throw);
+        return true;
+    }
+
     bool returnStatement(size_t line) {
         if (!inFunction_) return fail("return can only be used inside a function.", line);
         spaces();
@@ -1212,6 +1261,7 @@ private:
         if (!take('{')) return fail("Expected '{' after while condition.", statementLine);
         const size_t exitJump = emit(Op::JumpIfFalse);
         loops_.emplace_back();
+        loops_.back().handlerDepth = handlerDepth_;
         if (!parseBlock(statementLine)) return false;
         for (size_t jump : loops_.back().continues) (*code_)[jump].target = loopStart;
         const size_t backJump = emit(Op::Jump);
@@ -1268,6 +1318,7 @@ private:
         spaces();
         if (!take('{')) return fail("Expected '{' after for.", statementLine);
         loops_.emplace_back();
+        loops_.back().handlerDepth = handlerDepth_;
         if (!parseBlock(statementLine)) return false;
         const size_t continueTarget = code_->size();
         for (size_t jump : loops_.back().continues) (*code_)[jump].target = continueTarget;
@@ -1310,6 +1361,7 @@ private:
         code_->push_back({Op::GroupGet, statementLine});
         code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(valueSlot)});
         loops_.emplace_back();
+        loops_.back().handlerDepth = handlerDepth_;
         if (!parseBlock(statementLine)) return false;
         for (const size_t jump : loops_.back().continues) (*code_)[jump].target = code_->size();
         code_->push_back({Op::LoadSlot, statementLine, {}, static_cast<float>(indexSlot)});
@@ -1356,6 +1408,8 @@ private:
                         statementLine);
         spaces();
         if (!take(';')) return fail("Expected ';'.", statementLine);
+        // Leave every try between the loop and here, so its handler does not stay armed.
+        for (int depth = loops_.back().handlerDepth; depth < handlerDepth_; ++depth) emit(Op::TryEnd);
         const size_t jump = emit(Op::Jump);
         (continuing ? loops_.back().continues : loops_.back().breaks).push_back(jump);
         return true;
@@ -1445,9 +1499,36 @@ private:
         return true;
     }
 
+    // Module.function(args), with '(' already consumed: declared by the host's module rules.
+    bool hostCall(const std::string& module, const std::string& function) {
+        const AsterFunctionRule* rule = nullptr;
+        for (const AsterFunctionRule& candidate : rules_.functions)
+            if (candidate.module == module && candidate.name == function) {
+                rule = &candidate;
+                break;
+            }
+        if (!rule) return fail("Unknown " + module + " function '" + function + "'.");
+        size_t arguments = 0;
+        if (!argumentList(nullptr, arguments)) return false;
+        if (arguments < static_cast<size_t>(rule->minArgs) ||
+            arguments > static_cast<size_t>(rule->maxArgs))
+            return fail(module + "." + function + " takes " +
+                        (rule->minArgs == rule->maxArgs
+                             ? std::to_string(rule->minArgs)
+                             : std::to_string(rule->minArgs) + " to " + std::to_string(rule->maxArgs)) +
+                        " value(s).");
+        code_->push_back({Op::HostCall, line_, module + "." + function, static_cast<float>(arguments)});
+        return true;
+    }
+
     bool call(const std::string& name) {
         // instance.method(...) - a receiver, not a plain function
         const size_t dot = name.find('.');
+        // Module.function(...) - a host function, also as a statement of its own
+        if (dot != std::string::npos) {
+            const auto module = moduleAliases_.find(name.substr(0, dot));
+            if (module != moduleAliases_.end()) return hostCall(module->second, name.substr(dot + 1));
+        }
         if (dot != std::string::npos && name.substr(0, dot) == "super") {
             if (classStack_.empty()) return fail("super is only available in a method.", line_);
             const std::string parent = parentOf(classStack_.back());
@@ -1766,6 +1847,11 @@ private:
                 const auto alias = moduleAliases_.find(name);
                 if (alias == moduleAliases_.end())
                     return fail("Unknown name '" + name + "'. Include its module or declare 'expose clip " + name + ";'.");
+                // Module.function(args): a host function the module rules declare.
+                if (position_ < source_.size() && source_[position_] == '(') {
+                    ++position_;
+                    return hostCall(alias->second, property);
+                }
                 std::string fullProperty = property;
                 if (std::find(rules_.pathModules.begin(), rules_.pathModules.end(), alias->second) !=
                     rules_.pathModules.end()) {
@@ -2539,10 +2625,12 @@ private:
     // parameters (parameters first), one name list per block scope.
     std::vector<std::vector<LocalSlot>> localScopes_;
     int localSlots_ = 0;
+    int handlerDepth_ = 0; // open try handlers, for break / continue
     // Jumps waiting for their loop's exit (break) or step (continue) address
     struct LoopJumps {
         std::vector<size_t> breaks;
         std::vector<size_t> continues;
+        int handlerDepth = 0; // try handlers open when the loop began (break / continue close them)
     };
     std::vector<LoopJumps> loops_;
     const AsterModuleRules& rules_; // the host's module surface
@@ -2727,7 +2815,16 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         stack.pop_back();
         return value;
     };
-    for (size_t pc = 0; pc < code.size();) {
+    // An error with a handler unwinds to it: the stack is restored, the message pushed and the
+    // catch block runs - in this frame, or in a caller's when a called function failed.
+    struct Handler {
+        size_t target;
+        size_t stackSize;
+    };
+    std::vector<Handler> handlers;
+    size_t pc = 0;
+    auto run = [&]() -> bool {
+    for (; pc < code.size();) {
         const auto& i = code[pc++];
         auto fail = [&](std::string message) {
             output.push_back({AsterLogLevel::Error, std::move(message), program.path, i.line});
@@ -3070,6 +3167,9 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         }
         case Op::Discard: pop(); break;
         case Op::Return: *result = pop(); return true;
+        case Op::TryBegin: handlers.push_back({i.target, stack.size()}); break;
+        case Op::TryEnd: if (!handlers.empty()) handlers.pop_back(); break;
+        case Op::Throw: return fail(textOf(state, pop()));
         case Op::SetObjectProperty: {
             const auto found = state.objectReferences.find(i.objectField);
             if (found == state.objectReferences.end()) return fail("Uninitialized object field '" + i.objectField + "'.");
@@ -3092,6 +3192,35 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
                 return fail(error.empty() ? "Cannot read property '" + i.name + "'." : error);
             if (!std::isfinite(value)) return fail("Property '" + i.name + "' is not a finite number.");
             stack.push_back(value);
+            break;
+        }
+        case Op::HostCall: {
+            const size_t count = static_cast<size_t>(i.value);
+            std::vector<AsterScriptValue> arguments(count);
+            for (size_t argument = count; argument > 0; --argument) {
+                const float value = pop();
+                uint32_t index = 0;
+                AsterScriptValue& slot = arguments[argument - 1];
+                if (stringIndex(value, index)) {
+                    slot.kind = AsterScriptValue::Kind::Text;
+                    slot.text = textOf(state, value);
+                } else if (vecIndex(value, index) || groupIndex(value, index) || instanceIndex(value, index)) {
+                    return fail("Only numbers, strings and object references can be passed to a host function.");
+                } else {
+                    slot.kind = AsterScriptValue::Kind::Number;
+                    slot.number = value;
+                }
+            }
+            if (!bindings.callHost) return fail("'" + i.name + "' is not available in this host.");
+            const size_t dot = i.name.find('.');
+            const std::string module = i.name.substr(0, dot);
+            const std::string function = dot == std::string::npos ? i.name : i.name.substr(dot + 1);
+            AsterScriptValue result;
+            std::string error;
+            if (!bindings.callHost(module, function, arguments, result, error))
+                return fail(error.empty() ? "Host function '" + i.name + "' failed." : error);
+            stack.push_back(result.kind == AsterScriptValue::Kind::Text ? makeString(state, result.text)
+                                                                        : result.number);
             break;
         }
         case Op::SetClipProperty: {
@@ -3233,6 +3362,19 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         }
     }
     return true;
+    };
+    while (!run()) {
+        if (handlers.empty()) return false;
+        const Handler handler = handlers.back();
+        handlers.pop_back();
+        stack.resize(handler.stackSize);
+        const std::string message = output.empty() ? std::string("Error.") : output.back().message;
+        // The error was handled: it does not reach the host's log.
+        if (!output.empty()) output.pop_back();
+        stack.push_back(makeString(state, message));
+        pc = handler.target;
+    }
+    return true;
 }
 
 bool AsterScriptCompiler::accessPublic(const AsterProgram& program, AsterScriptState& state, const std::string& member,
@@ -3271,6 +3413,37 @@ bool AsterScriptCompiler::accessPublic(const AsterProgram& program, AsterScriptS
     }
     error = "'" + member + (access == AsterMemberAccess::Call ? "' is not a function." : "' is not a variable.");
     return false;
+}
+
+bool AsterScriptCompiler::hasEntry(const AsterProgram& program) {
+    const auto entry = program.members.find("entry");
+    return entry != program.members.end() && entry->second.kind == AsterProgram::Member::Kind::Function;
+}
+
+bool AsterScriptCompiler::callEntry(const AsterProgram& program, AsterScriptState& state,
+                                    const std::vector<std::string>& arguments,
+                                    const AsterScriptBindings& bindings,
+                                    std::vector<AsterLogEntry>& output, bool& found,
+                                    std::string& error) {
+    const auto entry = program.members.find("entry");
+    found = entry != program.members.end() && entry->second.kind == AsterProgram::Member::Kind::Function;
+    if (!found) return true;
+    if (entry->second.params.size() > 1 ||
+        (entry->second.params.size() == 1 && entry->second.paramTypes[0] != AsterValueType::Group)) {
+        error = "entry takes no parameters or one group: entry() or entry(group args).";
+        return false;
+    }
+    std::vector<float> parameters;
+    if (entry->second.params.size() == 1) {
+        std::vector<float> values;
+        for (const std::string& argument : arguments) values.push_back(makeString(state, argument));
+        state.groups.push_back(std::move(values));
+        parameters.push_back(groupValue(static_cast<uint32_t>(state.groups.size() - 1)));
+    }
+    AsterScriptExecution execution;
+    float result = 0.0f;
+    return runCode(program, entry->second.code, state, 0.0f, bindings, output, &execution, &result,
+                   &parameters);
 }
 
 bool AsterScriptCompiler::compileFile(const std::filesystem::path& path,

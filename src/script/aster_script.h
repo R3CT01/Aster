@@ -112,6 +112,20 @@ struct AsterScriptState {
     std::vector<float> stack;
 };
 
+// A value crossing a host function call: a number, or text (strings and object ids).
+struct AsterScriptValue {
+    enum class Kind { Number, Text };
+    Kind kind = Kind::Number;
+    float number = 0.0f;
+    std::string text;
+};
+
+// A host function a script may call as Module.function(args).
+struct AsterFunctionRule {
+    std::string module, name;
+    int minArgs = 0, maxArgs = 0;
+};
+
 // What the host adds on top of the language: the modules scripts can include and what their
 // properties allow. The language core knows nothing about cameras or physics; a host that wants
 // modules supplies these rules when compiling (the engine's AsterScript surface is described in
@@ -141,6 +155,8 @@ struct AsterModuleRules {
     // script imports.
     std::function<bool(const std::string& name, std::string& source, std::string& path,
                        std::string& error)> resolveModule;
+    // Host functions a script may call (Module.function with its argument count).
+    std::vector<AsterFunctionRule> functions;
 };
 
 // What a script can reach in the engine. Module properties are "Module.property" (aliases resolved);
@@ -157,6 +173,10 @@ struct AsterScriptBindings {
     std::function<bool(const std::string& script, const std::string& member, const std::string& objectField,
                        AsterMemberAccess access, float& value,
                        float deltaTime, AsterScriptExecution&, std::vector<AsterLogEntry>&, std::string& error)> accessScript;
+    // A host function call: Module.function(args) -> result.
+    std::function<bool(const std::string& module, const std::string& function,
+                       const std::vector<AsterScriptValue>& args, AsterScriptValue& result,
+                       std::string& error)> callHost;
 };
 
 class AsterScriptCompiler {
@@ -175,6 +195,13 @@ public:
     static bool dispatchTriggerBoundary(const AsterProgram& program, AsterScriptState& state,
                                         bool& wasInside, bool inside, const AsterScriptBindings& bindings,
                                         std::vector<AsterLogEntry>& output);
+    // The entry point convention: a function member named `entry`, called by the host with no
+    // argument or one group of command line arguments.
+    static bool hasEntry(const AsterProgram& program);
+    static bool callEntry(const AsterProgram& program, AsterScriptState& state,
+                          const std::vector<std::string>& arguments,
+                          const AsterScriptBindings& bindings, std::vector<AsterLogEntry>& output,
+                          bool& found, std::string& error);
     static const std::vector<AsterState>& states(const AsterProgram& program);
     static const std::vector<AsterTransition>& transitions(const AsterProgram& program);
     static const std::vector<AsterClipSlot>& clipSlots(const AsterProgram& program);

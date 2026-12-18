@@ -38,5 +38,15 @@
     "prefix": "include-script",
     "body": ["include ${1:health} as ${2:hp};$0"],
     "description": "Import the public members of another script."
+  },
+  "Entry point": {
+    "prefix": "entry",
+    "body": ["public entry(group args) {", "\t$0", "}"],
+    "description": "The command line's main: runs instead of the start phase."
+  },
+  "Print a line": {
+    "prefix": "io-println",
+    "body": ["io.println(${1:\"hello\"});$0"],
+    "description": "Print a value (include io; first)."
   }
 }
