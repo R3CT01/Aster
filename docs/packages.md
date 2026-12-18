@@ -79,17 +79,33 @@ aster-0.1.0-windows-x64.asterpkg
 `tools/package_toolchain.ps1` assembles it from a build folder:
 
 ```powershell
-.\tools\package_toolchain.ps1                  # builds out\packages\aster-<version>-<platform>.asterpkg
+.\tools\package_toolchain.ps1                  # builds the three artifacts below
 .\tools\package_toolchain.ps1 -NoTest          # skip the install check
 ```
 
-and it installs into the place the engine's loader searches:
+It writes three artifacts to `out\packages\`:
+
+| Artifact | For |
+| --- | --- |
+| `aster-<version>-<platform>.asterpkg` | `aster package install` (updates, versioned installs) |
+| `aster-<version>-<platform>.zip` | unzip it yourself; contains `install.ps1` |
+| `aster-<version>-<platform>.exe` | the CLI alone: the smallest bootstrap |
+
+The version comes from the `VERSION` file at the repository root.
+
+Installing on a fresh machine (which has no `aster` yet):
+
+1. **Unzip** the `.zip` and run `install.ps1` (it copies the toolchain to
+   `%APPDATA%\Aster\toolchains\aster\<version>` and offers to add it to `PATH`), or copy the folder
+   there yourself. This is the bootstrap: no CLI needed.
+2. **Or** put the standalone `.exe` on `PATH` first, then:
 
 ```powershell
 aster package install aster-0.1.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
 ```
 
-The version comes from the `VERSION` file at the repository root.
+Once an `aster` is on `PATH`, the CLI and the package manager are the same tool - there is nothing
+extra to install (unlike Python and pip).
 
 ## Where things live
 

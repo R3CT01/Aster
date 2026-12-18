@@ -50,11 +50,20 @@ Get-ChildItem $BuildDir -File |
     Copy-Item -Destination "$stage\lib"
 Copy-Item (Join-Path $root 'README.md') $stage
 Copy-Item (Join-Path $root 'docs') $stage -Recurse
+# The bootstrap installer: works without any Aster on the machine yet.
+Copy-Item (Join-Path $root 'tools\toolchain_install.ps1') (Join-Path $stage 'install.ps1')
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $package = Join-Path $Out "aster-$Version-$Platform.asterpkg"
 & $cli.FullName package build $stage --out $package
 if ($LASTEXITCODE) { throw 'Packing failed.' }
+
+# The same toolchain as a plain zip (unzip it yourself) and the CLI alone (the smallest bootstrap).
+$zip = Join-Path $Out "aster-$Version-$Platform.zip"
+Remove-Item $zip -Force -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+Copy-Item $cli.FullName (Join-Path $Out ("aster-$Version-$Platform" + $cli.Extension))
 
 # Prove it installs where the loader looks.
 if (-not $NoTest) {
