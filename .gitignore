@@ -10,8 +10,6 @@ build/
 Thumbs.db
 .DS_Store
 
-# Editor extension build output
+# Editor extension build output (the packaged .vsix files are committed)
 tools/vs-aster/AsterVsix/bin/
 tools/vs-aster/AsterVsix/obj/
-tools/vs-aster/*.vsix
-tools/vscode-aster/*.vsix
