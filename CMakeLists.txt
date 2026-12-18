@@ -5,12 +5,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
-# The package manager reads and writes .asterpkg zips with libdeflate.
-FetchContent_Declare(libdeflate
-    GIT_REPOSITORY https://github.com/ebiggers/libdeflate.git
-    GIT_TAG        v1.18
-    GIT_SHALLOW    TRUE)
-FetchContent_MakeAvailable(libdeflate)
+# The package manager reads and writes .asterpkg zips with libdeflate. A host that already provides
+# it (the engine) passes its target in instead of fetching another copy.
+if(NOT TARGET libdeflate::libdeflate_static)
+    FetchContent_Declare(libdeflate
+        GIT_REPOSITORY https://github.com/ebiggers/libdeflate.git
+        GIT_TAG        v1.18
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(libdeflate)
+endif()
 
 # ---- The language: compiler, VM, and the C ABI hosts embed ----------------------------------------
 add_library(aster STATIC src/script/aster_script.cpp src/script/aster_abi.cpp)
