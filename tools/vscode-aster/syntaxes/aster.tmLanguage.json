@@ -122,7 +122,7 @@
         },
         {
           "name": "keyword.control.animation.aster",
-          "match": "(?<![\\w.])(?:state|transition|when|locomotion)\\b|(?<![\\w.])fade(?=\\s+[-.0-9])|(?<![\\w.])any(?=\\s*->)"
+          "match": "(?<![\\w.])(?:state|transition|when|locomotion)\\b|(?<![\\w.])fade(?=\\s+[-.0-9])|(?<![\\w.])any(?=\\s*->)|(?<=[)0-9]\\s)clip(?=\\s+[A-Za-z_])"
         },
         {
           "name": "storage.modifier.aster",

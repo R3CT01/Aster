@@ -1158,6 +1158,9 @@ private:
                 return fail("'" + clip + "' is not a clip field: declare 'expose clip " + clip + ";' before the state.", statementLine);
             for (const auto& other : program_.states)
                 if (other.clip == clip) return fail("Clip '" + clip + "' already plays in state '" + other.name + "'.", statementLine);
+            for (const auto& t : program_.transitions)
+                if (t.clip == clip) return fail("Clip '" + clip + "' plays on the transition on line " + std::to_string(t.line) +
+                                                "; a state needs a clip of its own.", statementLine);
             for (const auto& a : program_.assignments)
                 if (a.target == clip + ".weight" || a.target == clip + ".fade")
                     return fail(a.target + " is set on line " + std::to_string(a.line) + ", but state '" + name +
@@ -1169,7 +1172,7 @@ private:
         return true;
     }
 
-    // transition From -> To when (condition) fade 0.25;   (From may be "any")
+    // transition From -> To when (condition) fade 0.25 clip waveStart;   (From may be "any"; fade and clip optional)
     bool transitionStatement(size_t statementLine, size_t statementStart) {
         if (blockDepth_) return fail("Transitions must be declared at top level.", statementLine);
         spaces();
@@ -1204,6 +1207,22 @@ private:
                 return fail("Expected a fade time in seconds (0 or more) after 'fade'.", statementLine);
             position_ += parsed.ptr - begin;
             transition.fadeSpan = {numberStart, position_};
+            spaces();
+        }
+        if (keywordAtPosition("clip")) {
+            position_ += 4;
+            spaces();
+            const size_t clipStart = position_;
+            transition.clip = identifier();
+            if (transition.clip.empty()) return fail("Expected a clip field after 'clip'.", statementLine);
+            if (!isClipField(transition.clip))
+                return fail("'" + transition.clip + "' is not a clip field: declare 'expose clip " + transition.clip +
+                            ";' before the transition.", statementLine);
+            for (const auto& s : program_.states)
+                if (s.clip == transition.clip)
+                    return fail("Clip '" + transition.clip + "' plays in state '" + s.name +
+                                "'; a transition clip must be a clip of its own.", statementLine);
+            transition.clipSpan = {clipStart, position_};
             spaces();
         }
         if (!take(';')) return fail("Expected ';' after transition.", statementLine);
@@ -2787,8 +2806,18 @@ bool AsterScriptCompiler::updateStates(const AsterProgram& program, AsterScriptS
         if ((t.from != current && t.from != "any") || t.to == current) continue;
         if (!runCode(program, program.transitionCode[i], state, deltaTime, bindings, output)) return false;
         if (state.stack.empty() || state.stack.back() == 0.0f) continue;
-        for (size_t s = 0; s < program.states.size(); ++s)
-            if (program.states[s].name == t.to) return enter(static_cast<int>(s), t.fade, t.line);
+        for (size_t s = 0; s < program.states.size(); ++s) {
+            if (program.states[s].name != t.to) continue;
+            if (!enter(static_cast<int>(s), t.fade, t.line)) return false;
+            if (t.clip.empty()) return true;
+            std::string error;
+            if (!bindings.playTransitionClip || !bindings.playTransitionClip(t.clip, t.fade, error)) {
+                output.push_back({AsterLogLevel::Error, error.empty() ? "Transition clips need the player character." : error,
+                                  program.path, t.line});
+                return false;
+            }
+            return true;
+        }
     }
     return true;
 }

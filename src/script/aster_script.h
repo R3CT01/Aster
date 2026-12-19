@@ -80,6 +80,8 @@ struct AsterTransition {
     AsterSpan conditionSpan;
     AsterSpan fadeSpan{std::string::npos, std::string::npos}; // the number after fade (npos = not written)
     AsterSpan statementSpan;
+    std::string clip;                                         // played once when taken ("" = none)
+    AsterSpan clipSpan{std::string::npos, std::string::npos}; // the clip field name after clip (npos = not written)
 };
 // A class instance created by a script (runtime only): its class and its fields.
 struct AsterInstance {
@@ -170,6 +172,9 @@ struct AsterScriptBindings {
     // A state was entered: fade its clip field in (clip "" = the Idle / Walk blend) and the other
     // state clips out, over `fade` seconds.
     std::function<bool(const std::string& state, const std::string& clip, float fade, std::string&)> enterState;
+    // A transition with a clip was taken (after its state was entered): play that clip field once on
+    // top, fading in over `fade` seconds and out as it ends.
+    std::function<bool(const std::string& clip, float fade, std::string&)> playTransitionClip;
     std::function<bool(const std::string& script, const std::string& member, const std::string& objectField,
                        AsterMemberAccess access, float& value,
                        float deltaTime, AsterScriptExecution&, std::vector<AsterLogEntry>&, std::string& error)> accessScript;

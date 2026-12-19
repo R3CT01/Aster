@@ -73,6 +73,13 @@ AsterScriptBindings bindingsFrom(const AsterHost& host) {
             error = message;
             return false;
         };
+    if (host.play_transition_clip)
+        bindings.playTransitionClip = [host](const std::string& clip, float fade, std::string& error) {
+            char message[512] = {};
+            if (host.play_transition_clip(host.user, clip.c_str(), fade, message, sizeof(message))) return true;
+            error = message;
+            return false;
+        };
     if (host.access_script)
         bindings.accessScript = [host](const std::string& script, const std::string& member,
                                        const std::string& target, AsterMemberAccess access, float& value,
@@ -453,6 +460,9 @@ extern "C" size_t asterTransitions(const AsterCompiledProgram* program, AsterTra
         out[i].fadeEnd = list[i].fadeSpan.end;
         out[i].statementBegin = list[i].statementSpan.begin;
         out[i].statementEnd = list[i].statementSpan.end;
+        out[i].clip = list[i].clip.c_str();
+        out[i].clipBegin = list[i].clipSpan.begin;
+        out[i].clipEnd = list[i].clipSpan.end;
     }
     return list.size();
 }

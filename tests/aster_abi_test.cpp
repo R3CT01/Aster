@@ -220,6 +220,43 @@ on_update(deltaTime) { if (timerFinished("tick") == 1) { Test.value = 9; } }
         asterFreeProgram(info);
     }
 
+    // ABI 3: a transition's clip crosses as info, and taking the transition plays it through the host
+    {
+        AsterCompiledProgram* clips = asterCompile(library,
+            "include Test;\nexpose clip run;\nexpose clip wave;\nstate Move = locomotion;\nstate Run = run;\n"
+            "transition Move -> Run when (1 > 0) fade 0.2 clip wave;\n",
+            "clips.ascript", &modules, error, sizeof(error));
+        check(clips, error);
+        AsterTransitionInfo info{};
+        check(asterTransitions(clips, &info, 1) == 1 && std::string(info.clip) == "wave" &&
+              info.clipEnd - info.clipBegin == 4 && info.fadeBegin != SIZE_MAX, "the transition clip did not cross the ABI");
+        static std::vector<std::string> played;
+        played.clear();
+        AsterHost clipHost = host;
+        clipHost.enter_state = [](void*, const char* state, const char*, float, char*, size_t) {
+            played.push_back(std::string("enter ") + state);
+            return 1;
+        };
+        clipHost.play_transition_clip = [](void*, const char* clip, float fade, char*, size_t) {
+            played.push_back(std::string("clip ") + clip + (fade == 0.2f ? " 0.2" : " ?"));
+            return 1;
+        };
+        AsterRuntimeState* clipState = asterCreateState();
+        check(asterUpdateStates(&clipHost, library, clips, clipState, 0, error, sizeof(error)) &&
+              asterUpdateStates(&clipHost, library, clips, clipState, 0.1f, error, sizeof(error)), error);
+        check(played.size() == 3 && played[0] == "enter Move" && played[1] == "enter Run" && played[2] == "clip wave 0.2",
+              "taking a transition did not play its clip after entering the state");
+        asterDestroyState(clipState);
+        asterFreeProgram(clips);
+        // A transition clip must be a clip of its own
+        check(!asterCompile(library, "include Test;\nexpose clip run;\nstate Move = locomotion;\nstate Run = run;\n"
+                            "transition Move -> Run when (1 > 0) clip run;\n", "bad.ascript", &modules, error, sizeof(error)) &&
+              std::string(error).find("plays in state") != std::string::npos, "a state's clip was accepted as a transition clip");
+        check(!asterCompile(library, "include Test;\nexpose clip wave;\nstate Move = locomotion;\nstate Run = locomotion;\n"
+                            "transition Move -> Run when (1 > 0) clip nope;\n", "bad.ascript", &modules, error, sizeof(error)) &&
+              std::string(error).find("not a clip field") != std::string::npos, "an unknown transition clip was accepted");
+    }
+
     // Host functions: Module.function(args) crosses the ABI with numbers and text
     {
         AsterCompiledProgram* calls = asterCompile(library,

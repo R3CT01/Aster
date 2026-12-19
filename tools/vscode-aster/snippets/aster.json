@@ -24,6 +24,11 @@
     "body": ["transition ${1:any} -> ${2:Move} when (${3:speed > 2}) fade ${4:0.25};$0"],
     "description": "Take a transition when its condition holds."
   },
+  "State transition with clip": {
+    "prefix": "transitionclip",
+    "body": ["transition ${1:Move} -> ${2:Run} when (${3:speed > 2}) fade ${4:0.25} clip ${5:clipName};$0"],
+    "description": "A state transition that plays a clip field once when it is taken"
+  },
   "Exposed number": {
     "prefix": "expose-float",
     "body": ["expose float ${1:amount} = ${2:5};$0"],

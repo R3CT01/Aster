@@ -82,6 +82,7 @@ int consoleGetClip(void* user, const char* field, const char* property, float* v
 }
 
 int consoleEnterState(void*, const char*, const char*, float, char*, size_t) { return 1; }
+int consolePlayTransitionClip(void*, const char*, float, char*, size_t) { return 1; }
 
 int consoleAccessScript(void*, const char*, const char*, const char*, int, float*, float, char* error, size_t size) {
     std::snprintf(error, size, "The command line runs one script: no other script is attached.");
@@ -199,6 +200,7 @@ RunResult runScript(const std::filesystem::path& file, int frames, float dt,
     host.set_clip = consoleSetClip;
     host.get_clip = consoleGetClip;
     host.enter_state = consoleEnterState;
+    host.play_transition_clip = consolePlayTransitionClip;
     host.access_script = consoleAccessScript;
     host.log = consoleLog;
     host.call = consoleCall;

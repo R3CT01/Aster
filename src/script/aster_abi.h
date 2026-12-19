@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-#define ASTER_ABI_VERSION 2u
+#define ASTER_ABI_VERSION 3u
 
 #if defined(_WIN32) && defined(ASTER_SHARED_BUILD)
 #define ASTER_API __declspec(dllexport)
@@ -60,6 +60,9 @@ typedef struct AsterHost {
     // A host function call (Module.function(args)). Fills `result` and returns 1 on success.
     int (*call)(void* user, const char* module, const char* function, const AsterValue* args,
                 size_t count, AsterValue* result, char* error, size_t errorSize);
+    // A transition with a clip was taken (after enter_state for its target): play that clip field
+    // once on top, fading in over `fade` seconds and out as it ends. ABI 3.
+    int (*play_transition_clip)(void* user, const char* clip, float fade, char* error, size_t errorSize);
 } AsterHost;
 
 // The host's module surface, needed at compile time (the C form of AsterModuleRules). Null
@@ -203,6 +206,8 @@ typedef struct AsterTransitionInfo {
     size_t conditionBegin, conditionEnd;
     size_t fadeBegin, fadeEnd; // SIZE_MAX, SIZE_MAX when no fade was written
     size_t statementBegin, statementEnd;
+    const char* clip;          // played once when taken ("" = none); ABI 3
+    size_t clipBegin, clipEnd; // SIZE_MAX, SIZE_MAX when no clip was written
 } AsterTransitionInfo;
 typedef struct AsterAssignmentInfo {
     const char* target;
