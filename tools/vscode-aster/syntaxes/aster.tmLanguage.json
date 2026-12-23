@@ -80,10 +80,11 @@
           }
         },
         {
-          "match": "\\b(const)\\s+([A-Za-z_]\\w*)",
+          "match": "\\b(const)\\s+(?:(float|int|bool|string|vec|group|object)\\s+)?([A-Za-z_]\\w*)(?=\\s*=)",
           "captures": {
             "1": { "name": "storage.modifier.aster" },
-            "2": { "name": "variable.other.constant.aster" }
+            "2": { "name": "storage.type.aster" },
+            "3": { "name": "variable.other.constant.aster" }
           }
         },
         {

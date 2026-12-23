@@ -7,6 +7,7 @@
 #include <functional>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 enum class AsterLogLevel { Log, Warning, Error };
 enum class AsterScriptPhase { Start, Update, Enter, Exit, Marker };
@@ -95,11 +96,13 @@ struct AsterTransition {
 struct AsterInstance {
     std::string className;
     std::unordered_map<std::string, float> fields;
+    bool constant = false; // a struct held by a const: its fields cannot be written
 };
 
 // A 3D vector value (vec(x, y, z)); stored on the script state's vector heap like instances.
 struct AsterVec {
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool constant = false; // held by a const: x, y and z cannot be written, whatever name reaches it
 };
 
 struct AsterScriptState {
@@ -112,6 +115,7 @@ struct AsterScriptState {
     std::vector<AsterInstance> instances;
     std::vector<AsterVec> vectors;
     std::vector<std::vector<float>> groups; // group values: a list of any values
+    std::unordered_set<uint32_t> constantGroups; // the ones held by a const: they cannot change
     // Interned strings, used the same way (a different NaN tag): equal text is one value.
     std::vector<std::string> strings;
     std::unordered_map<std::string, uint32_t> stringIds;

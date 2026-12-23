@@ -12,63 +12,73 @@ include Keyboard; // what the host knows about its keys
 
 public class Input {
     // Letters
-    float A = 4; float B = 5; float C = 6; float D = 7; float E = 8; float F = 9; float G = 10; float H = 11;
-    float I = 12; float J = 13; float K = 14; float L = 15; float M = 16; float N = 17; float O = 18;
-    float P = 19; float Q = 20; float R = 21; float S = 22; float T = 23; float U = 24; float V = 25;
-    float W = 26; float X = 27; float Y = 28; float Z = 29;
+    const float A = 4; const float B = 5; const float C = 6; const float D = 7; const float E = 8;
+    const float F = 9; const float G = 10; const float H = 11; const float I = 12; const float J = 13;
+    const float K = 14; const float L = 15; const float M = 16; const float N = 17; const float O = 18;
+    const float P = 19; const float Q = 20; const float R = 21; const float S = 22; const float T = 23;
+    const float U = 24; const float V = 25; const float W = 26; const float X = 27; const float Y = 28;
+    const float Z = 29;
 
     // The number row
-    float Digit1 = 30; float Digit2 = 31; float Digit3 = 32; float Digit4 = 33; float Digit5 = 34;
-    float Digit6 = 35; float Digit7 = 36; float Digit8 = 37; float Digit9 = 38; float Digit0 = 39;
+    const float Digit1 = 30; const float Digit2 = 31; const float Digit3 = 32; const float Digit4 = 33;
+    const float Digit5 = 34; const float Digit6 = 35; const float Digit7 = 36; const float Digit8 = 37;
+    const float Digit9 = 38; const float Digit0 = 39;
 
     // Function keys (F13 and up are on full size Mac keyboards)
-    float F1 = 58; float F2 = 59; float F3 = 60; float F4 = 61; float F5 = 62; float F6 = 63; float F7 = 64;
-    float F8 = 65; float F9 = 66; float F10 = 67; float F11 = 68; float F12 = 69; float F13 = 104;
-    float F14 = 105; float F15 = 106; float F16 = 107; float F17 = 108; float F18 = 109; float F19 = 110;
-    float F20 = 111; float F21 = 112; float F22 = 113; float F23 = 114; float F24 = 115;
+    const float F1 = 58; const float F2 = 59; const float F3 = 60; const float F4 = 61; const float F5 = 62;
+    const float F6 = 63; const float F7 = 64; const float F8 = 65; const float F9 = 66; const float F10 = 67;
+    const float F11 = 68; const float F12 = 69; const float F13 = 104; const float F14 = 105; const float F15 = 106;
+    const float F16 = 107; const float F17 = 108; const float F18 = 109; const float F19 = 110;
+    const float F20 = 111; const float F21 = 112; const float F22 = 113; const float F23 = 114;
+    const float F24 = 115;
 
     // Either one of the two: Shift is the left or the right one
-    float Shift = 520; float Ctrl = 521; float Control = 521; float Alt = 522; float Option = 522;
-    float Windows = 524; float Command = 524;
+    const float Shift = 520; const float Ctrl = 521; const float Control = 521; const float Alt = 522;
+    const float Option = 522; const float Windows = 524; const float Command = 524;
 
     // Only the left or the right one
-    float LeftShift = 225; float RightShift = 229; float LeftCtrl = 224; float RightCtrl = 228;
-    float LeftControl = 224; float RightControl = 228; float LeftAlt = 226; float RightAlt = 230;
-    float LeftOption = 226; float RightOption = 230; float LeftWindows = 227; float RightWindows = 231;
-    float LeftCommand = 227; float RightCommand = 231;
+    const float LeftShift = 225; const float RightShift = 229; const float LeftCtrl = 224;
+    const float RightCtrl = 228; const float LeftControl = 224; const float RightControl = 228;
+    const float LeftAlt = 226; const float RightAlt = 230; const float LeftOption = 226;
+    const float RightOption = 230; const float LeftWindows = 227; const float RightWindows = 231;
+    const float LeftCommand = 227; const float RightCommand = 231;
 
     // Typing. The Mac key named delete is Backspace; its forward delete is Delete
-    float Space = 44; float Enter = 523; float Return = 523; float MainEnter = 40; float Backspace = 42;
-    float Tab = 43; float Escape = 41; float CapsLock = 57; float Menu = 101;
+    const float Space = 44; const float Enter = 523; const float Return = 523; const float MainEnter = 40;
+    const float Backspace = 42; const float Tab = 43; const float Escape = 41; const float CapsLock = 57;
+    const float Menu = 101;
 
     // Arrows and the keys above them
-    float Up = 82; float Down = 81; float Left = 80; float Right = 79; float Insert = 73; float Delete = 76;
-    float ForwardDelete = 76; float Home = 74; float End = 77; float PageUp = 75; float PageDown = 78;
-    float PrintScreen = 70; float ScrollLock = 71; float Pause = 72;
+    const float Up = 82; const float Down = 81; const float Left = 80; const float Right = 79;
+    const float Insert = 73; const float Delete = 76; const float ForwardDelete = 76; const float Home = 74;
+    const float End = 77; const float PageUp = 75; const float PageDown = 78; const float PrintScreen = 70;
+    const float ScrollLock = 71; const float Pause = 72;
 
     // Punctuation, by where it is on a US keyboard
-    float Minus = 45; float Equals = 46; float LeftBracket = 47; float RightBracket = 48; float Backslash = 49;
-    float Semicolon = 51; float Quote = 52; float Backquote = 53; float Comma = 54; float Period = 55;
-    float Slash = 56;
+    const float Minus = 45; const float Equals = 46; const float LeftBracket = 47; const float RightBracket = 48;
+    const float Backslash = 49; const float Semicolon = 51; const float Quote = 52; const float Backquote = 53;
+    const float Comma = 54; const float Period = 55; const float Slash = 56;
 
     // The number pad (Clear and NumEquals are Mac keys; Clear sits where NumLock is)
-    float NumLock = 83; float Clear = 83; float Num0 = 98; float Num1 = 89; float Num2 = 90; float Num3 = 91;
-    float Num4 = 92; float Num5 = 93; float Num6 = 94; float Num7 = 95; float Num8 = 96; float Num9 = 97;
-    float NumPeriod = 99; float NumPlus = 87; float NumMinus = 86; float NumMultiply = 85; float NumDivide = 84;
-    float NumEnter = 88; float NumEquals = 103;
+    const float NumLock = 83; const float Clear = 83; const float Num0 = 98; const float Num1 = 89;
+    const float Num2 = 90; const float Num3 = 91; const float Num4 = 92; const float Num5 = 93;
+    const float Num6 = 94; const float Num7 = 95; const float Num8 = 96; const float Num9 = 97;
+    const float NumPeriod = 99; const float NumPlus = 87; const float NumMinus = 86; const float NumMultiply = 85;
+    const float NumDivide = 84; const float NumEnter = 88; const float NumEquals = 103;
 
     // Extra keys of European, Japanese and Korean keyboards
-    float IntlBackslash = 100; float IntlHash = 50; float IntlRo = 135; float IntlKana = 136;
-    float IntlYen = 137; float IntlConvert = 138; float IntlNonConvert = 139; float Lang1 = 144;
-    float Lang2 = 145;
+    const float IntlBackslash = 100; const float IntlHash = 50; const float IntlRo = 135;
+    const float IntlKana = 136; const float IntlYen = 137; const float IntlConvert = 138;
+    const float IntlNonConvert = 139; const float Lang1 = 144; const float Lang2 = 145;
 
     // Sound and media keys
-    float Mute = 127; float VolumeUp = 128; float VolumeDown = 129; float MediaPlayPause = 271;
-    float MediaStop = 269; float MediaNext = 267; float MediaPrevious = 268; float MediaEject = 270;
+    const float Mute = 127; const float VolumeUp = 128; const float VolumeDown = 129;
+    const float MediaPlayPause = 271; const float MediaStop = 269; const float MediaNext = 267;
+    const float MediaPrevious = 268; const float MediaEject = 270;
 
     // Mouse buttons
-    float MouseLeft = 513; float MouseRight = 515; float MouseMiddle = 514; float Mouse4 = 516;
-    float Mouse5 = 517;
+    const float MouseLeft = 513; const float MouseRight = 515; const float MouseMiddle = 514;
+    const float Mouse4 = 516; const float Mouse5 = 517;
 
     // Is it down? Did it go down, or up, this frame?
     public bool held(float key) { return Keyboard.held(key); }

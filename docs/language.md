@@ -196,14 +196,33 @@ field, to read and to set. Only `float` and `bool` fields can be public; the oth
 ### Constants and enums
 
 ```text
-const LIMIT = 10;
+const float WALK = 1.7;
+const float RUN = WALK * 2;        // any expression, worked out once
+const string NAME = "Thomas";
+const LIMIT = 10;                  // the type can be left out: it is the value's
+public const LIVES = 3;            // other scripts can read it, not set it
+
+on_update(deltaTime) {
+    const float step = RUN * deltaTime;   // a local: worked out each time the block runs
+}
+
 enum Cue { Wave, Lower = 5, Crash }   // Wave = 0, Lower = 5, Crash = 6
 
 if (value == Cue.Wave) { ... }
 ```
 
-`const NAME = number;` (or `true` / `false`) is a named constant. An enum value is read as `Name.Member`; assigning to
-one is a compile error.
+A `const` variable gets its value where it is declared and never changes: `=`, `+=`, `++` and the like on one are
+errors when the script is checked. It can be a member, a local, a class's field (`const float Space = 44;`, read as
+`Input.Space`), a namespace's, or `for (const float v in list)`. Another script can read a `public const`; setting it is
+an error.
+
+What it holds is locked too. `UP.x = 1;`, `LIST[0] = 1;`, `LIST.add(1);` and a field of a constant struct are errors,
+also through another name (`vec v = UP; v.x = 1;` stops the script; `vec v = UP + vec(1, 0, 0);` is a new vector). A
+constant made from a variable gets a copy, so the variable stays free. A constant class instance
+(`const Door door = new Door();`) is always the same door, and its fields can change.
+
+`expose` and `const` do not go together: the Inspector sets an exposed field. An enum value is read as `Name.Member`
+and is constant as well.
 
 ### Namespaces
 

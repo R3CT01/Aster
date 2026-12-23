@@ -13,13 +13,14 @@
 #include <random>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 // What a declared variable holds. Every value is a float at runtime; an int truncates on store.
 enum class AsterValueType : uint8_t { Float, Int, String, Vec, Group, Object, Bool };
 
 enum class Op {
     Literal, LiteralString, Load, LoadSlot, StoreSlot, DeclareLocal, DeltaTime, EventValue, EventExtra, StartTimer, TimerFinished, Store, SetProperty, SetObjectProperty, GetProperty, SetClipProperty, GetClipProperty, HostCall,
-    NewInstance, GetField, SetField, CallMethod, MakeVec, GetVec, SetVec, VecLength, MakeGroup, GroupAdd, GroupLength, GroupGet, GroupSet, GroupRemove, GroupInsert, GroupContains, StringLength, StringIndex, Assert, CopyValue, LoadObject, StoreObject, SetObjectValue,
+    NewInstance, GetField, SetField, CallMethod, MakeVec, GetVec, SetVec, VecLength, MakeGroup, GroupAdd, GroupLength, GroupGet, GroupSet, GroupRemove, GroupInsert, GroupContains, StringLength, StringIndex, Assert, CopyValue, MakeConstant, LoadObject, StoreObject, SetObjectValue,
     Math,
     Log, LogValue, Negate, Not, Add, Subtract, Multiply, Divide, Truncate, Truth,
     Equal, Unequal, Greater, Less, GreaterEqual, LessEqual, Jump, JumpIfFalse, JumpIfTrue,
@@ -98,6 +99,11 @@ inline std::vector<float>* groupFrom(float value, AsterScriptState& state) {
     uint32_t index = 0;
     if (!groupIndex(value, index) || index >= state.groups.size()) return nullptr;
     return &state.groups[index];
+}
+constexpr const char* kConstantGroup = "This group is a constant and cannot be changed.";
+inline bool constantGroup(float value, const AsterScriptState& state) {
+    uint32_t index = 0;
+    return groupIndex(value, index) && state.constantGroups.contains(index);
 }
 
 // Interned string values: equal text is the same handle, so equality is a handle comparison.
@@ -194,6 +200,7 @@ struct AsterProgram {
         Kind kind;
         bool isPublic;
         bool abstract = false; // an interface method: a signature with no body
+        bool constant = false; // a const variable: only its declaration sets it
         float initial = 0.0f;
         AsterValueType type = AsterValueType::Float; // a variable's declared type
         std::vector<std::string> params; // a function's parameter names (floats)
@@ -291,6 +298,7 @@ struct LocalSlot {
     std::string name;
     int slot;
     AsterValueType type;
+    bool constant = false;
 };
 
 class Compiler {
@@ -399,7 +407,7 @@ private:
         if (command == "namespace") return namespaceStatement(statementLine);
         if (command == "enum") return enumStatement(statementLine);
         if (command == "interface") return interfaceStatement(statementLine);
-        if (command == "const") return constStatement(statementLine);
+        if (command == "const") return constStatement(statementLine, start);
         if (command == "assert") return assertStatement(statementLine);
         if (command == "switch") return switchStatement(statementLine);
         if (command == "try") return tryStatement(statementLine);
@@ -408,6 +416,7 @@ private:
         if (position_ < source_.size() && source_[position_] == '[') {
             AsterValueType indexed = AsterValueType::Float;
             if (declaredType(command, indexed) && indexed == AsterValueType::Group) {
+                if (isConstant(command)) return failConstant(command, statementLine);
                 emitReceiverLoad(command, statementLine);
                 ++position_;
                 spaces();
@@ -521,6 +530,12 @@ private:
         AsterValueType declared = AsterValueType::Float;
         bool typed = false;
         std::string name = identifier();
+        const bool constant = name == "const";
+        if (constant) {
+            spaces();
+            name = identifier();
+            if (name == "expose") return fail(kConstExposed, line);
+        }
         if (typeWord(name, declared)) {
             typed = true;
             spaces();
@@ -547,6 +562,13 @@ private:
             return fail("Name '" + qualified + "' is already in use.", line);
         spaces();
         const bool isFunction = !isClassDecl && take('(');
+        if (constant && (isClassDecl || isFunction))
+            return fail(std::string("const is for variables, not for a ") + (isClassDecl ? "class." : "function."), line);
+        if (!owner.empty() && !isFunction)
+            if (const std::string parent = parentOf(owner);
+                hasField(parent, name) && constantField(parent, name) != constant)
+                return fail("'" + name + "' is " + (constant ? "not const" : "const") + " in the parent class '" + parent +
+                            "': declare it the same way here.", line);
         auto [entry, inserted] = program_.members.try_emplace(qualified, AsterProgram::Member{
             isClassDecl ? Kind::Class : isFunction ? Kind::Function : Kind::Variable, isPublic});
         if (!inserted) return fail("Duplicate member '" + qualified + "'.", line);
@@ -631,11 +653,15 @@ private:
             code_ = &program_.code[0];
             return ok;
         }
-        if (!typed) return fail("Declare the variable's type: float " + qualified + " = ...; or int ...", line);
-        entry->second.type = declared;
+        if (!typed && !constant) return fail("Declare the variable's type: float " + qualified + " = ...; or int ...", line);
         spaces();
-        if (take('=')) {
-            spaces();
+        const bool hasValue = take('=');
+        if (constant && !hasValue) return fail("A constant needs a value: const " + name + " = ...;", line);
+        spaces();
+        if (!typed && !constantType(name, declared, line)) return false;
+        entry->second.type = declared;
+        entry->second.constant = constant;
+        if (hasValue) {
             if (!owner.empty()) {
                 // Class fields keep a literal default: every instance copies it.
                 float initial = 0.0f;
@@ -649,7 +675,8 @@ private:
                 code_ = &program_.initializers;
                 if (!expression()) return false;
                 convertTo(declared);
-                code_->push_back({Op::Store, line, qualified});
+                if (constant) makeConstant(line);
+                code_->push_back({Op::Store, line, qualified, 1.0f}); // 1 = its declaration
                 code_ = saved;
             }
         }
@@ -771,23 +798,85 @@ private:
         return true;
     }
 
-    // const NAME = 5;   a named compile-time constant (read as NAME)
-    bool constStatement(size_t statementLine) {
+    // const [type] name = expression;   a variable only its declaration sets: a member, or a local in a block
+    bool constStatement(size_t statementLine, size_t statementStart) {
         spaces();
-        const std::string name = identifier();
-        if (name.empty() || reservedWord(name)) return fail("Expected a constant name.", statementLine);
-        spaces();
-        if (!take('=')) return fail("Expected '=' after the constant name.", statementLine);
-        spaces();
-        float value = 0.0f;
-        if (!plainValue(value)) return fail("Expected a number, true or false as the constant's value.", statementLine);
-        spaces();
-        if (!take(';')) return fail("Expected ';' after the constant.", statementLine);
-        const std::string qualified = namespaceStack_.empty() ? name : namespaceStack_.back() + "." + name;
-        if (enumValues_.contains(qualified) || program_.members.contains(qualified))
-            return fail("'" + qualified + "' is already declared.", statementLine);
-        enumValues_.emplace(qualified, value);
+        const size_t start = position_;
+        std::string word = identifier();
+        if (!qualifiedTail(word)) return false;
+        if (isClass(word)) return instanceDeclaration(word, statementLine, true);
+        position_ = start;
+        if (!blockDepth_) {
+            position_ = statementStart; // the member parser reads the keyword
+            return memberDeclaration(false, statementLine);
+        }
+        AsterValueType type = AsterValueType::Float;
+        const bool typed = typeWord(identifier(), type);
+        if (!typed) position_ = start;
+        return localDeclaration(type, statementLine, true, typed);
+    }
+
+    // The type a constant takes from its value (written next) when it is declared without one
+    bool constantType(const std::string& name, AsterValueType& type, size_t line) {
+        type = AsterValueType::Float;
+        if (keywordAtPosition("new"))
+            return fail("Write the constant's class: const Name " + name + " = new Name();", line);
+        if (keywordAtPosition("true") || keywordAtPosition("false")) type = AsterValueType::Bool;
+        else if (position_ < source_.size() && source_[position_] == '"') type = AsterValueType::String;
+        else {
+            const size_t start = position_;
+            const std::string word = identifier();
+            spaces();
+            const char next = position_ < source_.size() ? source_[position_] : ';';
+            position_ = start;
+            AsterValueType held = AsterValueType::Float;
+            if (next == '(') type = word == "vec" ? AsterValueType::Vec : word == "group" ? AsterValueType::Group : type;
+            else if (next != '.' && next != '[' && declaredType(word, held) && // numbers of any kind stay plain numbers
+                     held != AsterValueType::Int && held != AsterValueType::Bool) type = held;
+        }
         return true;
+    }
+
+    // Locks the value a constant is about to hold. A vector or group another name may share is copied first.
+    void makeConstant(size_t line) {
+        const Op last = code_->empty() ? Op::Load : code_->back().op;
+        const bool fresh = last == Op::MakeVec || last == Op::CopyValue;
+        code_->push_back({Op::MakeConstant, line, {}, fresh ? 0.0f : 1.0f});
+    }
+
+    bool constantField(const std::string& className, const std::string& field) {
+        for (std::string name = className; !name.empty(); name = parentOf(name)) {
+            const auto member = program_.members.find(name + "." + field);
+            if (member != program_.members.end() && member->second.kind == AsterProgram::Member::Kind::Variable)
+                return member->second.constant;
+        }
+        return false;
+    }
+
+    // Is this target of an assignment, as written (`x`, `v.x`, `door.width`, `Input.Space`), a constant?
+    bool isConstant(const std::string& name) {
+        for (auto scope = localScopes_.rbegin(); scope != localScopes_.rend(); ++scope)
+            for (auto entry = scope->rbegin(); entry != scope->rend(); ++entry)
+                if (entry->name == name) return entry->constant;
+        if (parameterIndex(name) >= 0) return false;
+        if (enumValues_.contains(name)) return true;
+        const size_t dot = name.find('.');
+        if (dot == std::string::npos) {
+            if (!classStack_.empty() && hasField(classStack_.back(), name)) return constantField(classStack_.back(), name);
+            if (constantInstances_.contains(name)) return true;
+        } else {
+            const std::string base = name.substr(0, dot);
+            if (const std::string type = instanceClass(base); !type.empty())
+                return constantField(type, name.substr(dot + 1)) || (isStructName(type) && isConstant(base));
+            AsterValueType held = AsterValueType::Float;
+            if (declaredType(base, held) && held == AsterValueType::Vec) return isConstant(base);
+        }
+        const auto member = program_.members.find(name);
+        return member != program_.members.end() && member->second.constant;
+    }
+
+    bool failConstant(const std::string& name, size_t line) {
+        return fail("'" + name + "' is a constant and cannot be changed.", line);
     }
 
     // assert (condition);   stops the callback when it does not hold
@@ -910,7 +999,7 @@ private:
     }
 
     // float name [= expression]; or int name [= expression];   a local of the callback / function
-    bool localDeclaration(AsterValueType type, size_t statementLine) {
+    bool localDeclaration(AsterValueType type, size_t statementLine, bool constant = false, bool typed = true) {
         if (blockDepth_ == 0 || localScopes_.empty())
             return fail("A typed variable declares a local inside a callback or function.", statementLine);
         spaces();
@@ -920,22 +1009,30 @@ private:
         for (const LocalSlot& existing : localScopes_.back())
             if (existing.name == name) return fail("Duplicate local variable '" + name + "'.", statementLine);
         const int slot = localSlots_++;
-        localScopes_.back().push_back({name, slot, type});
+        localScopes_.back().push_back({name, slot, type, constant});
         spaces();
         if (take('=')) {
+            spaces();
+            if (!typed) {
+                if (!constantType(name, type, statementLine)) return false;
+                localScopes_.back().back().type = type;
+            }
             if (!expression()) return false;
+        } else if (constant) {
+            return fail("A constant needs a value: const " + name + " = ...;", statementLine);
         } else {
             code_->push_back({Op::Literal, line_, {}, 0.0f});
         }
         convertTo(type);
         spaces();
         if (!take(';')) return fail("Expected ';' after the local variable.", statementLine);
+        if (constant) makeConstant(statementLine);
         code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(slot)});
         return true;
     }
 
     // Class name = new Class();   an instance variable, at top level or block scoped
-    bool instanceDeclaration(const std::string& className, size_t statementLine) {
+    bool instanceDeclaration(const std::string& className, size_t statementLine, bool constant = false) {
         spaces();
         const std::string name = identifier();
         if (name.empty() || reservedWord(name)) return fail("Expected an instance name.", statementLine);
@@ -972,14 +1069,18 @@ private:
         }
         spaces();
         if (!take(';')) return fail("Expected ';' after the instance declaration.", statementLine);
-        if (isStructName(className)) code_->push_back({Op::CopyValue, statementLine}); // structs are values
+        if (isStructName(className)) { // structs are values: a constant one keeps its fields too
+            code_->push_back({Op::CopyValue, statementLine});
+            if (constant) makeConstant(statementLine);
+        }
         if (blockDepth_ > 0 && !instanceScopes_.empty()) {
             const int slot = localSlots_++;
-            localScopes_.back().push_back({name, slot, AsterValueType::Float});
+            localScopes_.back().push_back({name, slot, AsterValueType::Float, constant});
             instanceScopes_.back()[name] = className;
             code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(slot)});
         } else {
             instanceMembers_[name] = className;
+            if (constant) constantInstances_.insert(name);
             code_->push_back({Op::Store, statementLine, name});
         }
         return true;
@@ -994,6 +1095,7 @@ private:
             type = identifier();
             spaces();
         }
+        if (type == "const") return fail(kConstExposed, statementLine);
         const std::string name = identifier();
         if ((type != "float" && type != "bool" && type != "string" && type != "object" && type != "clip") || name.empty())
             return fail("Expected 'expose float name', 'expose bool name', 'expose string name', 'expose object name' "
@@ -1322,14 +1424,19 @@ private:
         {
             const size_t headerStart = position_;
             AsterValueType loopType = AsterValueType::Float;
-            const std::string first = identifier();
+            std::string first = identifier();
+            const bool constant = first == "const";
+            if (constant) {
+                spaces();
+                first = identifier();
+            }
             if (typeWord(first, loopType)) {
                 spaces();
                 const std::string loopName = identifier();
                 spaces();
                 if (!loopName.empty() && keywordAtPosition("in")) {
                     position_ += 2;
-                    return forEachStatement(statementLine, loopName);
+                    return forEachStatement(statementLine, loopName, constant);
                 }
             }
             position_ = headerStart;
@@ -1378,7 +1485,7 @@ private:
     }
 
     // for (float value in group) { ... }   the group is evaluated once
-    bool forEachStatement(size_t statementLine, const std::string& name) {
+    bool forEachStatement(size_t statementLine, const std::string& name, bool constant) {
         spaces();
         if (!expression()) return false;
         spaces();
@@ -1391,7 +1498,7 @@ private:
         const int valueSlot = localSlots_++;
         localScopes_.back().push_back({"$group", groupSlot, AsterValueType::Float});
         localScopes_.back().push_back({"$index", indexSlot, AsterValueType::Float});
-        localScopes_.back().push_back({name, valueSlot, AsterValueType::Float});
+        localScopes_.back().push_back({name, valueSlot, AsterValueType::Float, constant});
         code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(groupSlot)});
         code_->push_back({Op::Literal, statementLine, {}, 0.0f});
         code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(indexSlot)});
@@ -1614,6 +1721,7 @@ private:
                 const int kind = property == "add" ? 0 : property == "remove" ? 1 : property == "insert" ? 2 :
                                  property == "contains" ? 3 : -1;
                 if (kind < 0) return fail("Unknown group method '" + property + "' (add, remove, insert, contains).");
+                if (kind < 3 && isConstant(name.substr(0, dot))) return failConstant(name.substr(0, dot), line_);
                 emitReceiverLoad(name.substr(0, dot), line_);
                 size_t arguments = 0;
                 if (!argumentList(nullptr, arguments)) return false;
@@ -2157,8 +2265,7 @@ private:
 
     // x += e;  x -= e;  x *= e;  x /= e;  x++;  x--;   (as x = x op e)
     bool compoundAssignment(const std::string& name, char op, size_t statementLine, bool increment) {
-        if (enumValues_.contains(name))
-            return fail("'" + name + "' is a constant and cannot be assigned.", statementLine);
+        if (isConstant(name)) return failConstant(name, statementLine);
         if (!emitTargetRead(name, statementLine)) return false;
         spaces();
         if (increment) code_->push_back({Op::Literal, statementLine, {}, 1.0f});
@@ -2187,8 +2294,7 @@ private:
         statementStart_ = statementStart;
         if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name.front())) || name.front() == '_'))
             return fail("Expected an assignment target.", statementLine);
-        if (enumValues_.contains(name))
-            return fail("'" + name + "' is a constant and cannot be assigned.", statementLine);
+        if (isConstant(name)) return failConstant(name, statementLine);
         std::string resolved = name;
         const size_t separator = resolved.find('.');
         const auto prefix = resolved.substr(0, separator);
@@ -2774,7 +2880,10 @@ private:
         size_t depth;     // namespaceStack_'s size at its top level
     };
     std::vector<OpenPackage> packages_; // the static modules being compiled in, outermost first
+    static constexpr const char* kConstExposed =
+        "An exposed field is set in the Inspector, so it cannot be const.";
     std::unordered_map<std::string, float> enumValues_; // "Cue.Wave" -> 0 (compile-time constants)
+    std::unordered_set<std::string> constantInstances_; // top level: const Name door = new Name();
     std::vector<std::string> includeStack_; // static module paths being included (cycle check)
     std::unordered_map<std::string, std::string> instanceMembers_; // top level: instance name -> class
     std::vector<std::unordered_map<std::string, std::string>> instanceScopes_; // per block
@@ -2881,7 +2990,9 @@ void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScr
         if (member.kind != AsterProgram::Member::Kind::Variable) continue;
         // Class fields keep their literal static default; top-level ones start at 0 (or "") and
         // the initializer code below sets them.
-        state.variables.try_emplace(name, member.type == AsterValueType::String ? makeString(state, "") : member.initial);
+        const float first = member.type == AsterValueType::String ? makeString(state, "") : member.initial;
+        if (member.constant) state.variables[name] = first; // not what an earlier version of the script left there
+        else state.variables.try_emplace(name, first);
     }
     for (const auto& field : program.fields) {
         if (field.type == AsterFieldType::Float || field.type == AsterFieldType::Bool)
@@ -3087,6 +3198,9 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             if ((declared != program.members.end() && declared->second.kind != AsterProgram::Member::Kind::Variable) ||
                 (declared == program.members.end() && i.name.find('.') != std::string::npos))
                 return fail("'" + i.name + "' is not a declared variable.");
+            // Written above its declaration, where the compiler had not met it yet
+            if (declared != program.members.end() && declared->second.constant && i.value == 0.0f)
+                return fail("'" + i.name + "' is a constant and cannot be changed.");
             state.variables[i.name] = pop();
             break;
         }
@@ -3158,9 +3272,31 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::CopyValue: {
             AsterInstance* instance = instanceFrom(stack.back(), state);
             if (!instance || !isStructClass(program, instance->className)) break; // numbers and classes pass
-            const AsterInstance copy = *instance; // before push_back can move the heap
+            AsterInstance copy = *instance; // before push_back can move the heap
+            copy.constant = false;
             state.instances.push_back(copy);
             stack.back() = instanceValue(static_cast<uint32_t>(state.instances.size() - 1));
+            break;
+        }
+        case Op::MakeConstant: { // value 1: the vector may be another variable's, so lock a copy
+            float& value = stack.back();
+            if (AsterInstance* instance = instanceFrom(value, state)) {
+                if (isStructClass(program, instance->className)) instance->constant = true;
+            } else if (const AsterVec* vector = vecFrom(value, state)) {
+                if (i.value != 0.0f && !vector->constant) {
+                    const AsterVec copy = *vector;
+                    state.vectors.push_back(copy);
+                    value = vecValue(static_cast<uint32_t>(state.vectors.size() - 1));
+                }
+                vecFrom(value, state)->constant = true;
+            } else if (uint32_t index = 0; groupIndex(value, index) && index < state.groups.size() &&
+                                           !state.constantGroups.contains(index)) {
+                std::vector<float> copy = state.groups[index];
+                state.groups.push_back(std::move(copy));
+                index = static_cast<uint32_t>(state.groups.size() - 1);
+                state.constantGroups.insert(index);
+                value = groupValue(index);
+            }
             break;
         }
         case Op::LoadObject: {
@@ -3203,6 +3339,7 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             const float value = pop();
             AsterInstance* instance = instanceFrom(pop(), state);
             if (!instance) return fail("A field was written on a value that is not an instance.");
+            if (instance->constant) return fail("'" + i.name + "' belongs to a constant and cannot be changed.");
             instance->fields[i.name] = value;
             break;
         }
@@ -3226,6 +3363,8 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             const float value = pop();
             AsterVec* vector = vecFrom(pop(), state);
             if (!vector) return fail("A vector property was written on a value that is not a vector.");
+            if (vector->constant)
+                return fail("This vector is a constant and cannot be changed (make a new one: vec(v.x, v.y, v.z)).");
             const int component = static_cast<int>(i.value);
             (component == 0 ? vector->x : component == 1 ? vector->y : vector->z) = value;
             break;
@@ -3245,6 +3384,7 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             const float value = pop();
             std::vector<float>* values = groupFrom(stack.back(), state);
             if (!values) return fail("add was called on a value that is not a group.");
+            if (constantGroup(stack.back(), state)) return fail(kConstantGroup);
             values->push_back(value);
             break;
         }
@@ -3266,8 +3406,10 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::GroupSet: {
             const float value = pop();
             const float index = pop();
-            std::vector<float>* values = groupFrom(pop(), state);
+            const float handle = pop();
+            std::vector<float>* values = groupFrom(handle, state);
             if (!values) return fail("An index was written on a value that is not a group.");
+            if (constantGroup(handle, state)) return fail(kConstantGroup);
             if (!std::isfinite(index) || index < 0.0f || index >= static_cast<float>(values->size()))
                 return fail("Group index out of range.");
             (*values)[static_cast<size_t>(index)] = value;
@@ -3278,6 +3420,7 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             const float handle = pop();
             std::vector<float>* values = groupFrom(handle, state);
             if (!values) return fail("remove was called on a value that is not a group.");
+            if (constantGroup(handle, state)) return fail(kConstantGroup);
             if (!std::isfinite(index) || index < 0.0f || index >= static_cast<float>(values->size()))
                 return fail("Group index out of range.");
             values->erase(values->begin() + static_cast<size_t>(index));
@@ -3290,6 +3433,7 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             const float handle = pop();
             std::vector<float>* values = groupFrom(handle, state);
             if (!values) return fail("insert was called on a value that is not a group.");
+            if (constantGroup(handle, state)) return fail(kConstantGroup);
             if (!std::isfinite(index) || index < 0.0f || index > static_cast<float>(values->size()))
                 return fail("Group index out of range.");
             values->insert(values->begin() + static_cast<size_t>(index), value);
@@ -3625,6 +3769,10 @@ bool AsterScriptCompiler::accessPublic(const AsterProgram& program, AsterScriptS
         return ok;
     }
     if (access != AsterMemberAccess::Call && entry->second.kind == Kind::Variable) {
+        if (access == AsterMemberAccess::Write && entry->second.constant) {
+            error = "'" + member + "' is a constant and cannot be changed.";
+            return false;
+        }
         if (access == AsterMemberAccess::Write && entry->second.type == AsterValueType::Bool) {
             if (!plainNumber(value)) {
                 error = kNotTruth;

@@ -102,6 +102,7 @@ void tests() {
     // From inside a function and an update-style expression
     passes("include Input; public float dodge(float key) { return Input.held(key) + 1; } on_start { assert (dodge(Input.Space) == 2); }");
     fails("include Input; on_start { float a = Input.Spcae; }", "compile: 'Input' has no 'Spcae'");
+    fails("include Input; on_start { Input.Space = 3; }", "compile: 'Input.Space' is a constant");
     fails("include Input; on_start { Input.Spcae = 3; }", "compile: 'Input' has no 'Spcae'");
     fails("include Input; on_start { Input.held(); }", "takes 1 argument");
     fails("include Input; on_start { Input.tapped(4); }", "compile: 'Input' has no 'tapped'");
