@@ -165,6 +165,7 @@ tables.
 src/script/     the language and its C ABI
 src/packages/   the package manager
 tools/          the command line and the editor integrations
+packages/       libraries to install: input (keyboard and mouse)
 tests/          ABI and package tests
 docs/           documentation
 ```

@@ -38,7 +38,7 @@ mygame.hud/
         theme.ascript
 ```
 
-The package name is the folder's dotted name: `include mygame.hud as hud;` resolves
+Package names are lowercase; `include Input;` finds the package `input`. The package name is the folder's dotted name: `include mygame.hud as hud;` resolves
 `mygame.hud/init.ascript` (or `mygame.hud/helpers.ascript` for `mygame.hud.helpers`).
 
 ## Installing
@@ -61,13 +61,16 @@ OK
 and rewrites the lockfile. `--root` changes the root (default `./Packages`). Installing a package
 whose dependency ranges cannot be met fails with the conflict chain and changes nothing.
 
+The repository carries one library, [`packages/input`](../packages/input/README.md): every standard keyboard key and
+mouse button as the class `Input`.
+
 ## Toolchain packages
 
 A toolchain is a package with `kind toolchain`: the language DLL, the CLI, the headers and the libraries. Unlike a library it installs **side by side by version** (`<root>/<version>/`), because a host may pick any installed language version - and it writes no lockfile.
 
 ```text
-aster-0.4.0-windows-x64.asterpkg
-    package.aster          package "aster" / version 0.4.0 / kind toolchain
+aster-0.5.0-windows-x64.asterpkg
+    package.aster          package "aster" / version 0.5.0 / kind toolchain
     aster.dll              the language
     aster.exe              the command line
     include/script/        aster_script.h, aster_abi.h

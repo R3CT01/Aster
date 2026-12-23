@@ -376,8 +376,10 @@ include mygame.hud as hud;             // a package / static module by dotted na
 - Including a module gives access to its properties (`Camera.target`, `Ui.lantern`, ...).
 - Including a script imports its public members under an alias; imported functions share values
   through public members.
-- A dotted name is resolved by the host as a static module when it provides one; otherwise it
+- A name is resolved by the host as a static module (an installed package) when it provides one; otherwise it
   stays a runtime script import.
+- A package's definitions are reached under its alias. Its class of the package's own name is the alias
+  itself: after `include Input;` the class `Input` of the package `input` is `Input`, not `Input.Input`.
 
 The modules a host offers are its business: a pure Aster host has none, and `include Camera;`
 is then an error.
@@ -448,8 +450,9 @@ Damageable target = boss;          // interface-typed
 target.hurt(10);                   // dispatched to Boss
 ```
 
-- A class's fields and methods are reached through an instance; static members
-  (`Entity.count`) still work as before.
+- A class's fields and methods are reached through an instance, or on the class itself: `Entity.count` is one
+  value for the whole script, and `Entity.method(...)` runs without an instance (so it cannot use `this` or
+  the instance's fields).
 - `class Child : Parent` inherits fields and methods; `super.method(...)` calls the parent's.
 - `interface Name { method(float arg); }` declares a contract; a class lists interfaces after
   its parent, conformance is checked when the class ends, and interface-typed values dispatch to

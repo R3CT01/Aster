@@ -71,6 +71,10 @@ if (ASTER_BUILD_TESTS)
     target_link_libraries(package_test PRIVATE aster_packages)
     add_test(NAME packages COMMAND package_test "${CMAKE_CURRENT_BINARY_DIR}/package_test_scratch")
 
+    add_executable(input_package_test tests/input_package_test.cpp)
+    target_link_libraries(input_package_test PRIVATE aster aster_packages)
+    add_test(NAME input_package COMMAND input_package_test "${CMAKE_CURRENT_SOURCE_DIR}/packages")
+
     add_executable(std_test tests/std_test.cpp)
     target_link_libraries(std_test PRIVATE aster_std)
     add_test(NAME std COMMAND std_test "${CMAKE_CURRENT_BINARY_DIR}/std_test_scratch")

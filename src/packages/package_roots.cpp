@@ -85,16 +85,22 @@ std::filesystem::path resolveModule(const std::string& name,
         const std::filesystem::path candidate = root / relative;
         if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
     }
-    // Package roots: the whole name as a package, or the last segment as a script in one
+    // Package roots: the whole name as a package, or the last segment as a script in one. Package names are
+    // lowercase, so `include Input;` finds the package "input" where file names keep their case too.
+    auto package = [](std::string text) {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return std::filesystem::u8path(text);
+    };
     for (const std::filesystem::path& root : packageRoots) {
-        const std::filesystem::path init = root / std::filesystem::u8path(name) / "init.ascript";
+        const std::filesystem::path init = root / package(name) / "init.ascript";
         if (std::filesystem::is_regular_file(init, ec)) return init;
     }
     const size_t dot = name.find_last_of('.');
     const std::string prefix = dot == std::string::npos ? name : name.substr(0, dot);
     const std::string tail = dot == std::string::npos ? std::string() : name.substr(dot + 1);
     for (const std::filesystem::path& root : packageRoots) {
-        const std::filesystem::path folder = root / std::filesystem::u8path(prefix);
+        const std::filesystem::path folder = root / package(prefix);
         const std::filesystem::path init = folder / "init.ascript";
         if (std::filesystem::is_regular_file(init, ec)) return init;
         if (!tail.empty()) {

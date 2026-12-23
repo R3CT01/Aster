@@ -535,9 +535,13 @@ private:
         }
         if (name.empty() || reservedWord(name))
             return fail("Expected a variable, function, or class name.", line);
-        const std::string qualified = owner.empty()
-            ? (namespaceStack_.empty() ? name : namespaceStack_.back() + "." + name)
-            : owner + "." + name;
+        // A package's class of its own name is the package's alias itself: `include Input;` then Input.Space,
+        // not Input.Input.Space
+        const bool namesake = isClassDecl && owner.empty() && !packages_.empty() &&
+                              namespaceStack_.size() == packages_.back().depth && sameName(name, packages_.back().name);
+        const std::string qualified = !owner.empty() ? owner + "." + name :
+                                      namespaceStack_.empty() ? name :
+                                      namesake ? namespaceStack_.back() : namespaceStack_.back() + "." + name;
         if (moduleAliases_.contains(qualified) || program_.imports.contains(qualified) ||
             std::any_of(program_.fields.begin(), program_.fields.end(), [&](const auto& field) { return field.name == qualified; }))
             return fail("Name '" + qualified + "' is already in use.", line);
@@ -1493,6 +1497,17 @@ private:
         return member != program_.members.end() && member->second.kind == AsterProgram::Member::Kind::Class;
     }
 
+    // Class.member must exist, so a misspelt one is found before the line ever runs. (Inside the class
+    // itself it may still be declared further down.)
+    bool classHas(const std::string& name, size_t line) {
+        const size_t dot = name.find_last_of('.');
+        if (dot == std::string::npos) return true;
+        const std::string type = name.substr(0, dot);
+        if (!isClass(type) || program_.members.contains(name) ||
+            std::find(classStack_.begin(), classStack_.end(), type) != classStack_.end()) return true;
+        return fail("'" + type + "' has no '" + name.substr(dot + 1) + "'.", line);
+    }
+
     bool qualifiedTail(std::string& name) {
         while (take('.')) {
             const auto part = identifier();
@@ -1626,6 +1641,7 @@ private:
                 return true;
             }
         }
+        if (!classHas(name, line_)) return false;
         const auto callee = program_.members.find(name);
         const bool known = callee != program_.members.end() &&
                            callee->second.kind == AsterProgram::Member::Kind::Function;
@@ -1634,14 +1650,17 @@ private:
         const auto imported = program_.imports.find(name.substr(0, dot));
         if (imported != program_.imports.end()) {
             if (arguments)
-                return fail("Imported functions take no arguments (share values through public members).");
+                return fail("Imported functions take no arguments (share values through public members). If '" +
+                            imported->first + "' is a package, it is not installed.");
             return emitImport(Op::CallScript, imported->second, name, dot, line_);
         }
         if (known && callee->second.params.size() != arguments)
             return fail("'" + name + "' takes " + std::to_string(callee->second.params.size()) + " argument(s).");
         if (known && callee->second.abstract)
             return fail("'" + name + "' is an interface method: call it on an instance.");
-        code_->push_back({Op::CallLocal, line_, name});
+        // Class.method(...): there is no instance, so its `this` is empty
+        const bool onClass = known && dot != std::string::npos && isClass(name.substr(0, name.find_last_of('.')));
+        code_->push_back({Op::CallLocal, line_, name, onClass ? 1.0f : 0.0f});
         return true;
     }
 
@@ -1837,6 +1856,7 @@ private:
                 if (imported != program_.imports.end())
                     return emitImport(Op::ReadScript, imported->second, name, name.find('.'), line_);
                 if (name.find('.') == std::string::npos) return fail("Expected a qualified member name after '" + name + "'.");
+                if (!classHas(name, line_)) return false;
                 code_->push_back({Op::Load, line_, name});
                 return true;
             }
@@ -2174,6 +2194,7 @@ private:
         const auto prefix = resolved.substr(0, separator);
         const auto imported = program_.imports.find(prefix);
         if (imported != program_.imports.end() || isClass(prefix)) {
+            if (imported == program_.imports.end() && !classHas(resolved, statementLine)) return false;
             if (!expression()) return false;
             spaces();
             if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
@@ -2352,6 +2373,13 @@ private:
         return true;
     }
 
+    // Package names are lowercase, class names mostly are not
+    static bool sameName(const std::string& a, const std::string& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+            return std::tolower(x) == std::tolower(y);
+        });
+    }
+
     // Parses another source file as part of this program (a static module), then comes back.
     bool includeSource(const std::string& text, const std::string& path) {
         const std::string savedSource = source_;
@@ -2430,7 +2458,9 @@ private:
                     return fail("Circular include of '" + fullName + "'.", statementLine);
                 includeStack_.push_back(resolvedPath);
                 namespaceStack_.push_back(namespaceStack_.empty() ? alias : namespaceStack_.back() + "." + alias);
+                packages_.push_back({fullName.substr(fullName.find_last_of('.') + 1), namespaceStack_.size()});
                 const bool ok = includeSource(text, resolvedPath);
+                packages_.pop_back();
                 namespaceStack_.pop_back();
                 includeStack_.pop_back();
                 return ok;
@@ -2739,6 +2769,11 @@ private:
     std::vector<std::vector<AsterParam>> functionParams_; // parameters of the functions being parsed
     std::vector<std::string> classStack_; // the class whose method is being parsed
     std::vector<std::string> namespaceStack_; // open namespace prefixes ("mygame.hud")
+    struct OpenPackage {
+        std::string name; // the last part of the name it was included by
+        size_t depth;     // namespaceStack_'s size at its top level
+    };
+    std::vector<OpenPackage> packages_; // the static modules being compiled in, outermost first
     std::unordered_map<std::string, float> enumValues_; // "Cue.Wave" -> 0 (compile-time constants)
     std::vector<std::string> includeStack_; // static module paths being included (cycle check)
     std::unordered_map<std::string, std::string> instanceMembers_; // top level: instance name -> class
@@ -3075,8 +3110,9 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
             if (execution.depth >= 32) return fail("Script function call depth limit exceeded.");
             const size_t count = member->second.params.size();
             if (stack.size() < count) return fail("Not enough arguments for '" + i.name + "'.");
-            std::vector<float> arguments(count);
-            for (size_t p = count; p-- > 0;) arguments[p] = pop();
+            const size_t first = i.value != 0.0f ? 1 : 0; // called on the class: an empty `this` comes first
+            std::vector<float> arguments(first + count);
+            for (size_t p = count; p-- > 0;) arguments[first + p] = pop();
             float value = 0.0f;
             ++execution.depth;
             const bool ok = runCode(program, member->second.code, state, deltaTime, bindings, output, &execution, &value,

@@ -14,7 +14,10 @@
 inline AsterModuleRules commandLineModuleRules() {
     AsterModuleRules rules;
     rules.names = {"environment", "weather", "sun", "wind", "clouds", "fog", "snow",
-                   "terrain", "Camera", "Animation", "Physics", "Ui", "Cinematic"};
+                   "terrain", "Camera", "Animation", "Physics", "Ui", "Cinematic", "Player", "Keyboard"};
+    // What the input package asks the host. Here no key is ever down.
+    rules.functions = {{"Keyboard", "held", 1, 1}, {"Keyboard", "pressed", 1, 1}, {"Keyboard", "released", 1, 1},
+                       {"Keyboard", "bind", 2, 2}, {"Keyboard", "name", 1, 1}};
     rules.clipSlots = {"idle", "walk", "run", "turnLeft", "turnRight", "turnLeft180",
                        "turnRight180", "runPivotLeft", "runPivotRight", "runStop",
                        "strafeLeft", "strafeRight"};

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -96,6 +97,13 @@ void consoleLog(void*, int level, const char* message, const char* source, size_
 
 int consoleCall(void* user, const char* module, const char* function, const AsterValue* args,
                 size_t count, AsterValue* result, char* error, size_t errorSize) {
+    if (std::string_view(module) == "Keyboard") { // there is none here: nothing is pressed
+        const bool name = std::string_view(function) == "name";
+        *result = {};
+        result->kind = name ? ASTER_VALUE_TEXT : ASTER_VALUE_NUMBER;
+        result->text = name ? "" : nullptr;
+        return 1;
+    }
     return static_cast<Console*>(user)->standard.call(module, function, args, count, result, error, errorSize);
 }
 
@@ -182,8 +190,11 @@ RunResult runScript(const std::filesystem::path& file, int frames, float dt,
     modules.clipSlots = slots.data();
     modules.clipSlotCount = slots.size();
     modules.resolve_module = consoleResolveModule;
-    modules.functions = aster_std::functions().data();
-    modules.functionCount = aster_std::functions().size();
+    std::vector<AsterHostFunction> functions;
+    for (const AsterFunctionRule& f : rules.functions)
+        functions.push_back({f.module.c_str(), f.name.c_str(), f.minArgs, f.maxArgs});
+    modules.functions = functions.data();
+    modules.functionCount = functions.size();
 
     AsterCompiledProgram* program = asterCompile(library, text.c_str(), pathText.c_str(), &modules,
                                                  error, sizeof(error));

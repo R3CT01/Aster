@@ -1,0 +1,84 @@
+// Input 0.1.0: every standard key of a Windows or Mac keyboard, and the mouse buttons.
+//
+//   include Input;
+//   on_update(deltaTime) {
+//       if (Input.pressed(Input.Space)) { log("jump"); }   // went down this frame
+//       if (Input.held(Input.Shift)) { log("running"); }   // is down
+//   }
+//
+// A key can also be given by its name ("Space"), as an exposed string field holds it.
+// Key positions are those of a US keyboard. The Mac's Fn / Globe key is not here: macOS keeps it to itself.
+include Keyboard; // what the host knows about its keys
+
+public class Input {
+    // Letters
+    float A = 4; float B = 5; float C = 6; float D = 7; float E = 8; float F = 9; float G = 10; float H = 11;
+    float I = 12; float J = 13; float K = 14; float L = 15; float M = 16; float N = 17; float O = 18;
+    float P = 19; float Q = 20; float R = 21; float S = 22; float T = 23; float U = 24; float V = 25;
+    float W = 26; float X = 27; float Y = 28; float Z = 29;
+
+    // The number row
+    float Digit1 = 30; float Digit2 = 31; float Digit3 = 32; float Digit4 = 33; float Digit5 = 34;
+    float Digit6 = 35; float Digit7 = 36; float Digit8 = 37; float Digit9 = 38; float Digit0 = 39;
+
+    // Function keys (F13 and up are on full size Mac keyboards)
+    float F1 = 58; float F2 = 59; float F3 = 60; float F4 = 61; float F5 = 62; float F6 = 63; float F7 = 64;
+    float F8 = 65; float F9 = 66; float F10 = 67; float F11 = 68; float F12 = 69; float F13 = 104;
+    float F14 = 105; float F15 = 106; float F16 = 107; float F17 = 108; float F18 = 109; float F19 = 110;
+    float F20 = 111; float F21 = 112; float F22 = 113; float F23 = 114; float F24 = 115;
+
+    // Either one of the two: Shift is the left or the right one
+    float Shift = 520; float Ctrl = 521; float Control = 521; float Alt = 522; float Option = 522;
+    float Windows = 524; float Command = 524;
+
+    // Only the left or the right one
+    float LeftShift = 225; float RightShift = 229; float LeftCtrl = 224; float RightCtrl = 228;
+    float LeftControl = 224; float RightControl = 228; float LeftAlt = 226; float RightAlt = 230;
+    float LeftOption = 226; float RightOption = 230; float LeftWindows = 227; float RightWindows = 231;
+    float LeftCommand = 227; float RightCommand = 231;
+
+    // Typing. The Mac key named delete is Backspace; its forward delete is Delete
+    float Space = 44; float Enter = 523; float Return = 523; float MainEnter = 40; float Backspace = 42;
+    float Tab = 43; float Escape = 41; float CapsLock = 57; float Menu = 101;
+
+    // Arrows and the keys above them
+    float Up = 82; float Down = 81; float Left = 80; float Right = 79; float Insert = 73; float Delete = 76;
+    float ForwardDelete = 76; float Home = 74; float End = 77; float PageUp = 75; float PageDown = 78;
+    float PrintScreen = 70; float ScrollLock = 71; float Pause = 72;
+
+    // Punctuation, by where it is on a US keyboard
+    float Minus = 45; float Equals = 46; float LeftBracket = 47; float RightBracket = 48; float Backslash = 49;
+    float Semicolon = 51; float Quote = 52; float Backquote = 53; float Comma = 54; float Period = 55;
+    float Slash = 56;
+
+    // The number pad (Clear and NumEquals are Mac keys; Clear sits where NumLock is)
+    float NumLock = 83; float Clear = 83; float Num0 = 98; float Num1 = 89; float Num2 = 90; float Num3 = 91;
+    float Num4 = 92; float Num5 = 93; float Num6 = 94; float Num7 = 95; float Num8 = 96; float Num9 = 97;
+    float NumPeriod = 99; float NumPlus = 87; float NumMinus = 86; float NumMultiply = 85; float NumDivide = 84;
+    float NumEnter = 88; float NumEquals = 103;
+
+    // Extra keys of European, Japanese and Korean keyboards
+    float IntlBackslash = 100; float IntlHash = 50; float IntlRo = 135; float IntlKana = 136;
+    float IntlYen = 137; float IntlConvert = 138; float IntlNonConvert = 139; float Lang1 = 144;
+    float Lang2 = 145;
+
+    // Sound and media keys
+    float Mute = 127; float VolumeUp = 128; float VolumeDown = 129; float MediaPlayPause = 271;
+    float MediaStop = 269; float MediaNext = 267; float MediaPrevious = 268; float MediaEject = 270;
+
+    // Mouse buttons
+    float MouseLeft = 513; float MouseRight = 515; float MouseMiddle = 514; float Mouse4 = 516;
+    float Mouse5 = 517;
+
+    // Is it down? Did it go down, or up, this frame?
+    public bool held(float key) { return Keyboard.held(key); }
+    public bool pressed(float key) { return Keyboard.pressed(key); }
+    public bool released(float key) { return Keyboard.released(key); }
+
+    // Gives one of the game's own actions another key: Input.bind("run", Input.Shift);
+    // An action can be asked for by its name as well: Input.pressed("run")
+    public bool bind(string action, float key) { return Keyboard.bind(action, key); }
+
+    // A key's name as text, for on-screen hints: Input.name(Input.Space) is "Space"
+    public string name(float key) { return Keyboard.name(key); }
+}

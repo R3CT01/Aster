@@ -1,0 +1,5 @@
+# Every key of a Windows or Mac keyboard, and the mouse buttons
+package "input"
+version 0.1.0
+kind library
+require aster >=0.5
