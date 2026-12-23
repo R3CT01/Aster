@@ -19,12 +19,12 @@ Works on a machine with no Aster at all. On Windows it needs the Microsoft Visua
 (x64), which most machines already have.
 
 ```powershell
-# download aster-0.3.0-windows-x64.zip, then:
-Expand-Archive aster-0.3.0-windows-x64.zip -DestinationPath aster
+# download aster-0.4.0-windows-x64.zip, then:
+Expand-Archive aster-0.4.0-windows-x64.zip -DestinationPath aster
 
 .\aster\install.ps1
-# Added C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.3.0 to your PATH (open a new terminal to use it).
-# Installed Aster 0.3.0 into C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.3.0
+# Added C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.4.0 to your PATH (open a new terminal to use it).
+# Installed Aster 0.4.0 into C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.4.0
 
 # in a new terminal:
 aster version
@@ -46,11 +46,11 @@ Options:
 The CLI is the package manager, so one small download bootstraps everything.
 
 ```powershell
-# download aster-0.3.0-windows-x64.exe and rename it to aster.exe (or put it on PATH as is)
-aster package install aster-0.3.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
+# download aster-0.4.0-windows-x64.exe and rename it to aster.exe (or put it on PATH as is)
+aster package install aster-0.4.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
 
 aster package list --root "$env:APPDATA\Aster\toolchains\aster"
-# aster 0.3.0
+# aster 0.4.0
 ```
 
 Several versions live side by side in that root; hosts pick one. Once this exists, updates are
@@ -61,7 +61,7 @@ just installing a newer package.
 No scripts, no CLI - just files.
 
 ```powershell
-Expand-Archive aster-0.3.0-windows-x64.zip -DestinationPath "$env:APPDATA\Aster\toolchains\aster\0.3.0"
+Expand-Archive aster-0.4.0-windows-x64.zip -DestinationPath "$env:APPDATA\Aster\toolchains\aster\0.4.0"
 ```
 
 The loader looks for `aster.dll` at `<root>\<version>\aster.dll` (or flat in `<root>`), so that
@@ -116,7 +116,7 @@ finishing (skip that with `-NoTest`).
 .\aster\install.ps1 -Uninstall
 
 # route 2 / 3
-Remove-Item "$env:APPDATA\Aster\toolchains\aster\0.3.0" -Recurse
+Remove-Item "$env:APPDATA\Aster\toolchains\aster\0.4.0" -Recurse
 ```
 
 If you added the folder to PATH yourself, remove it from your user environment variables too.

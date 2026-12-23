@@ -15,13 +15,13 @@
 #include <unordered_map>
 
 // What a declared variable holds. Every value is a float at runtime; an int truncates on store.
-enum class AsterValueType : uint8_t { Float, Int, String, Vec, Group, Object };
+enum class AsterValueType : uint8_t { Float, Int, String, Vec, Group, Object, Bool };
 
 enum class Op {
     Literal, LiteralString, Load, LoadSlot, StoreSlot, DeclareLocal, DeltaTime, EventValue, EventExtra, StartTimer, TimerFinished, Store, SetProperty, SetObjectProperty, GetProperty, SetClipProperty, GetClipProperty, HostCall,
     NewInstance, GetField, SetField, CallMethod, MakeVec, GetVec, SetVec, VecLength, MakeGroup, GroupAdd, GroupLength, GroupGet, GroupSet, GroupRemove, GroupInsert, GroupContains, StringLength, StringIndex, Assert, CopyValue, LoadObject, StoreObject, SetObjectValue,
     Math,
-    Log, LogValue, Negate, Not, Add, Subtract, Multiply, Divide, Truncate,
+    Log, LogValue, Negate, Not, Add, Subtract, Multiply, Divide, Truncate, Truth,
     Equal, Unequal, Greater, Less, GreaterEqual, LessEqual, Jump, JumpIfFalse, JumpIfTrue,
     ReadScript, WriteScript, CallScript, CallLocal, Discard, Return,
     TryBegin, TryEnd, Throw
@@ -142,6 +142,14 @@ inline bool stringCompare(AsterScriptState& state, float left, float right, int&
     const std::string& b = state.strings[ri];
     order = a < b ? -1 : a > b ? 1 : 0;
     return true;
+}
+// Text, vectors, groups and instances are neither true nor false: `if (name)` is a mistake, not a yes.
+constexpr const char* kNotTruth =
+    "Expected true, false or a number here, not text, a vector, a group or an instance (compare it: name != \"\").";
+inline bool plainNumber(float value) {
+    uint32_t index = 0;
+    return !instanceIndex(value, index) && !stringIndex(value, index) && !vecIndex(value, index) &&
+           !groupIndex(value, index);
 }
 // Equality of tagged values; false (the caller compares numbers) when neither side is tagged.
 inline bool taggedEqual(float left, float right, bool& equal) {
@@ -353,7 +361,14 @@ private:
         if (command == "set_slider") return setSliderStatement(statementLine);
         if (command == "timer") return timerStatement(statementLine);
         if (command == "include") return includeStatement(statementLine);
-        if (command == "public" || command == "private") return memberDeclaration(command == "public", statementLine);
+        if (command == "public" || command == "private") {
+            spaces();
+            if (keywordAtPosition("expose")) { // `public expose` is `expose public`
+                position_ += 6;
+                return exposeStatement(statementLine, command == "public");
+            }
+            return memberDeclaration(command == "public", statementLine);
+        }
         if (command == "return") return returnStatement(statementLine);
         if (AsterValueType type = AsterValueType::Float; typeWord(command, type)) {
             if (blockDepth_ > 0) return localDeclaration(type, statementLine);
@@ -592,6 +607,7 @@ private:
             }
             code_ = &entry->second.code;
             inFunction_ = true;
+            returnsBool_ = typed && declared == AsterValueType::Bool;
             std::vector<AsterParam> scopeParams;
             if (!owner.empty()) scopeParams.push_back({"this", AsterValueType::Float, owner});
             scopeParams.insert(scopeParams.end(), params.begin(), params.end());
@@ -607,6 +623,7 @@ private:
             localSlots_ = 0;
             functionParams_.pop_back();
             inFunction_ = false;
+            returnsBool_ = false;
             code_ = &program_.code[0];
             return ok;
         }
@@ -618,15 +635,16 @@ private:
             if (!owner.empty()) {
                 // Class fields keep a literal default: every instance copies it.
                 float initial = 0.0f;
-                if (!numberLiteral(initial))
-                    return fail("A class field's default is a number (instances copy it).", line);
-                entry->second.initial = declared == AsterValueType::Int ? std::trunc(initial) : initial;
+                if (!plainValue(initial))
+                    return fail("A class field's default is a number, true or false (instances copy it).", line);
+                entry->second.initial = declared == AsterValueType::Int ? std::trunc(initial) :
+                                        declared == AsterValueType::Bool ? (initial != 0.0f ? 1.0f : 0.0f) : initial;
             } else {
                 // Any expression: it runs once when Play starts (initializeFields), in order.
                 std::vector<Instruction>* saved = code_;
                 code_ = &program_.initializers;
                 if (!expression()) return false;
-                if (declared == AsterValueType::Int) emit(Op::Truncate);
+                convertTo(declared);
                 code_->push_back({Op::Store, line, qualified});
                 code_ = saved;
             }
@@ -758,7 +776,7 @@ private:
         if (!take('=')) return fail("Expected '=' after the constant name.", statementLine);
         spaces();
         float value = 0.0f;
-        if (!numberLiteral(value)) return fail("Expected a numeric constant value.", statementLine);
+        if (!plainValue(value)) return fail("Expected a number, true or false as the constant's value.", statementLine);
         spaces();
         if (!take(';')) return fail("Expected ';' after the constant.", statementLine);
         const std::string qualified = namespaceStack_.empty() ? name : namespaceStack_.back() + "." + name;
@@ -882,6 +900,7 @@ private:
         spaces();
         if (!take(';')) return fail(std::string("Expected ';' after return (found '") +
                                     source_.substr(position_, 16) + "').", line);
+        if (returnsBool_) emit(Op::Truth);
         emit(Op::Return);
         return true;
     }
@@ -904,7 +923,7 @@ private:
         } else {
             code_->push_back({Op::Literal, line_, {}, 0.0f});
         }
-        if (type == AsterValueType::Int) emit(Op::Truncate);
+        convertTo(type);
         spaces();
         if (!take(';')) return fail("Expected ';' after the local variable.", statementLine);
         code_->push_back({Op::DeclareLocal, statementLine, {}, static_cast<float>(slot)});
@@ -962,14 +981,22 @@ private:
         return true;
     }
 
-    bool exposeStatement(size_t statementLine) {
+    bool exposeStatement(size_t statementLine, bool isPublic = false) {
         if (blockDepth_) return fail("Exposed fields must be declared at top level.", statementLine);
         spaces();
-        const std::string type = identifier(); spaces();
+        std::string type = identifier(); spaces();
+        if (type == "public" || type == "private") {
+            isPublic = type == "public";
+            type = identifier();
+            spaces();
+        }
         const std::string name = identifier();
-        if ((type != "float" && type != "string" && type != "object" && type != "clip") || name.empty())
-            return fail("Expected 'expose float name', 'expose string name', 'expose object name' or 'expose clip name'.",
-                        statementLine);
+        if ((type != "float" && type != "bool" && type != "string" && type != "object" && type != "clip") || name.empty())
+            return fail("Expected 'expose float name', 'expose bool name', 'expose string name', 'expose object name' "
+                        "or 'expose clip name'.", statementLine);
+        // An import hands over one number: text and references belong to the script that holds them
+        if (isPublic && type != "float" && type != "bool")
+            return fail("Only float and bool fields can be public.", statementLine);
         if (moduleAliases_.contains(name) || program_.imports.contains(name) || program_.members.contains(name))
             return fail("'" + name + "' is already in use.", statementLine);
         for (const auto& field : program_.fields) if (field.name == name) return fail("Duplicate exposed field '" + name + "'.", statementLine);
@@ -982,15 +1009,20 @@ private:
                 if (!quotedText(statementLine, text)) return false;
                 spaces();
             } else {
-                if (type != "float") return fail("Object and clip fields cannot have a numeric default.", statementLine);
-                if (!numberLiteral(value)) return fail("Expected a finite numeric default.", statementLine);
+                if (type != "float" && type != "bool")
+                    return fail("Object and clip fields cannot have a numeric default.", statementLine);
+                if (!plainValue(value))
+                    return fail(type == "bool" ? "Expected true or false." : "Expected a finite numeric default.",
+                                statementLine);
+                if (type == "bool") value = value != 0.0f ? 1.0f : 0.0f;
             }
         }
         if (!take(';')) return fail("Expected ';' after exposed field.", statementLine);
         program_.fields.push_back({name, type == "float" ? AsterFieldType::Float :
+                                         type == "bool" ? AsterFieldType::Bool :
                                          type == "string" ? AsterFieldType::String :
                                          type == "object" ? AsterFieldType::Object : AsterFieldType::Clip, value,
-                                   std::move(text)});
+                                   std::move(text), isPublic});
         return true;
     }
 
@@ -1047,32 +1079,11 @@ private:
         return ok;
     }
 
-    // One "(a op b)" term of a condition: emits a, b and the comparison (leaving 0 / 1).
-    bool comparisonTerm(const char* what, size_t statementLine) {
-        if (!expression()) return false;
-        spaces();
-        std::string op;
-        for (const char* candidate : {"==", "!=", ">=", "<=", ">", "<"}) {
-            const size_t length = std::char_traits<char>::length(candidate);
-            if (source_.compare(position_, length, candidate) == 0) {
-                op = candidate;
-                position_ += length;
-                break;
-            }
-        }
-        if (op.empty()) return fail(std::string("Expected a comparison operator in ") + what + " condition.", statementLine);
-        spaces();
-        if (!expression()) return false;
-        emit(op == "==" ? Op::Equal : op == "!=" ? Op::Unequal :
-             op == ">" ? Op::Greater : op == "<" ? Op::Less :
-             op == ">=" ? Op::GreaterEqual : Op::LessEqual);
-        return true;
-    }
-
-    // A declaration type word: float, int, string or vec
+    // A declaration type word: float, int, bool, string, vec, group or object
     static bool typeWord(const std::string& word, AsterValueType& type) {
         if (word == "float") type = AsterValueType::Float;
         else if (word == "int") type = AsterValueType::Int;
+        else if (word == "bool") type = AsterValueType::Bool;
         else if (word == "string") type = AsterValueType::String;
         else if (word == "vec") type = AsterValueType::Vec;
         else if (word == "group") type = AsterValueType::Group;
@@ -1081,34 +1092,32 @@ private:
         return true;
     }
 
-    // One or more comparisons chained with && / || (short circuit); no parentheses of its own.
-    bool conditionBody(const char* what, size_t statementLine) {
-        if (!comparisonTerm(what, statementLine)) return false;
-        for (;;) {
-            spaces();
-            bool conjunction = false;
-            if (source_.compare(position_, 2, "&&") == 0) conjunction = true;
-            else if (source_.compare(position_, 2, "||") != 0) break;
-            position_ += 2;
-            // Short circuit: the jump pops the left value; the false && / true || path pushes its own
-            const size_t shortJump = emit(conjunction ? Op::JumpIfFalse : Op::JumpIfTrue);
-            spaces();
-            if (!comparisonTerm(what, statementLine)) return false;
-            const size_t endJump = emit(Op::Jump);
-            (*code_)[shortJump].target = code_->size();
-            code_->push_back({Op::Literal, statementLine, {}, conjunction ? 0.0f : 1.0f});
-            (*code_)[endJump].target = code_->size();
-        }
-        return true;
+    // What a declared type does to a value stored in it: an int drops the fraction, a bool becomes 1 or 0.
+    void convertTo(AsterValueType type) {
+        if (type == AsterValueType::Int) emit(Op::Truncate);
+        else if (type == AsterValueType::Bool) emit(Op::Truth);
     }
 
-    // "(term && term || term ...)": `condition` gets the source text (the Animation Graph shows it).
+    // A default written in place: a number, true or false.
+    bool plainValue(float& value) {
+        spaces();
+        for (const char* word : {"true", "false"})
+            if (keywordAtPosition(word)) {
+                position_ += std::char_traits<char>::length(word);
+                value = word[0] == 't' ? 1.0f : 0.0f;
+                spaces();
+                return true;
+            }
+        return numberLiteral(value);
+    }
+
+    // "( expression )", true when it is not 0: `condition` gets the source text (the Animation Graph shows it).
     bool condition(const char* what, size_t statementLine, std::string& condition, AsterSpan& conditionSpan) {
         spaces();
         if (!take('(')) return fail(std::string("Expected '(' after ") + what + ".", statementLine);
         spaces();
         const size_t conditionStart = position_;
-        if (!conditionBody(what, statementLine)) return false;
+        if (!expression()) return false;
         condition = trimmed(source_.substr(conditionStart, position_ - conditionStart));
         conditionSpan = trimmedSpan(conditionStart, position_);
         spaces();
@@ -1330,7 +1339,7 @@ private:
         const bool hasCondition = !take(';');
         size_t exitJump = 0;
         if (hasCondition) {
-            if (!conditionBody("for", statementLine)) return false;
+            if (!expression()) return false;
             spaces();
             if (!take(';')) return fail("Expected ';' after the for condition.", statementLine);
             exitJump = emit(Op::JumpIfFalse);
@@ -1351,6 +1360,9 @@ private:
         if (!parseBlock(statementLine)) return false;
         const size_t continueTarget = code_->size();
         for (size_t jump : loops_.back().continues) (*code_)[jump].target = continueTarget;
+        for (Instruction& step : stepCode) // its jumps (&&, ||) counted from its own start
+            if (step.op == Op::Jump || step.op == Op::JumpIfFalse || step.op == Op::JumpIfTrue || step.op == Op::TryBegin)
+                step.target += continueTarget;
         code_->insert(code_->end(), stepCode.begin(), stepCode.end());
         const size_t backJump = emit(Op::Jump);
         (*code_)[backJump].target = loopStart;
@@ -1513,8 +1525,9 @@ private:
             for (;;) {
                 if (!expression()) return false;
                 if (method && count < method->paramTypes.size()) {
-                    // An int parameter truncates, a struct parameter copies (like C++)
-                    if (method->paramTypes[count] == AsterValueType::Int) emit(Op::Truncate);
+                    // An int parameter truncates, a bool one becomes 1 or 0, a struct one copies (like C++)
+                    if (method->paramTypes[count] == AsterValueType::Int ||
+                        method->paramTypes[count] == AsterValueType::Bool) convertTo(method->paramTypes[count]);
                     else if (count < method->paramClasses.size() && isStructName(method->paramClasses[count]))
                         code_->push_back({Op::CopyValue, line_});
                 }
@@ -1991,7 +2004,56 @@ private:
         }
     }
 
-    bool expression() {
+    // Everything looser than arithmetic, from tighter to looser: a comparison, &&, ||. All leave 1 or 0.
+    bool expression() { return logical(false); }
+
+    // `a && b && ...` (conjunction) or `a || b || ...` over the level below it, short circuit
+    bool logical(bool conjunction) {
+        const auto operand = [&] { return conjunction ? comparison() : logical(true); };
+        const char* const symbol = conjunction ? "&&" : "||";
+        if (!operand()) return false;
+        for (;;) {
+            spaces();
+            if (source_.compare(position_, 2, symbol) != 0) return true;
+            position_ += 2;
+            // The jump pops the left value; the false && / true || path pushes its own
+            const size_t shortJump = emit(conjunction ? Op::JumpIfFalse : Op::JumpIfTrue);
+            if (!operand()) return false;
+            emit(Op::Truth);
+            const size_t endJump = emit(Op::Jump);
+            (*code_)[shortJump].target = code_->size();
+            code_->push_back({Op::Literal, line_, {}, conjunction ? 0.0f : 1.0f});
+            (*code_)[endJump].target = code_->size();
+        }
+    }
+
+    // `a op b`, or just `a`
+    bool comparison() {
+        if (!sum()) return false;
+        Op op = Op::Equal;
+        if (!comparisonOperator(op)) return true;
+        if (!sum()) return false;
+        emit(op);
+        if (comparisonOperator(op)) return fail("Join comparisons with && or ||: a < b && b < c.");
+        return true;
+    }
+
+    bool comparisonOperator(Op& op) {
+        constexpr std::pair<const char*, Op> operators[] = {
+            {"==", Op::Equal}, {"!=", Op::Unequal}, {">=", Op::GreaterEqual}, {"<=", Op::LessEqual},
+            {">", Op::Greater}, {"<", Op::Less}};
+        spaces();
+        for (const auto& [text, code] : operators) {
+            const size_t length = std::char_traits<char>::length(text);
+            if (source_.compare(position_, length, text) != 0) continue;
+            position_ += length;
+            op = code;
+            return true;
+        }
+        return false;
+    }
+
+    bool sum() {
         if (!product()) return false;
         for (;;) {
             spaces();
@@ -2043,7 +2105,8 @@ private:
     // Writes the stack's value back to a compound assignment's target.
     bool emitTargetWrite(const std::string& name, size_t statementLine) {
         AsterValueType type = AsterValueType::Float;
-        if (declaredType(name, type) && type == AsterValueType::Int) emit(Op::Truncate);
+        if (declaredType(name, type)) convertTo(type);
+        else if (memberIsBool(name)) emit(Op::Truth);
         if (const int slot = slotIndex(name); slot >= 0) {
             code_->push_back({Op::StoreSlot, statementLine, {}, static_cast<float>(slot)});
             return true;
@@ -2095,6 +2158,7 @@ private:
         if (!expression()) return false;
         spaces();
         if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
+        if (fieldType(type, field) == AsterValueType::Bool) emit(Op::Truth);
         code_->push_back({Op::SetField, statementLine, field});
         return true;
     }
@@ -2115,6 +2179,7 @@ private:
             if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
             if (imported != program_.imports.end())
                 return emitImport(Op::WriteScript, imported->second, resolved, separator, statementLine);
+            if (memberIsBool(resolved)) emit(Op::Truth);
             code_->push_back({Op::Store, statementLine, resolved});
             return true;
         }
@@ -2124,6 +2189,7 @@ private:
             if (!expression()) return false;
             spaces();
             if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
+            if (memberIsBool(resolved)) emit(Op::Truth);
             code_->push_back({Op::Store, statementLine, std::move(resolved)});
             return true;
         }
@@ -2190,7 +2256,7 @@ private:
                 for (const AsterExposedField& field : program_.fields)
                     if (field.name == fieldName) exposed = &field;
                 if (kind == 1) { // an object property: a field name or any id expression
-                    if (exposed && exposed->type == AsterFieldType::Float)
+                    if (exposed && (exposed->type == AsterFieldType::Float || exposed->type == AsterFieldType::Bool))
                         return fail(resolved + " needs an object field or a value that holds an object id.",
                                     statementLine);
                     if (exposed && exposed->type == AsterFieldType::Object) {
@@ -2238,6 +2304,7 @@ private:
             if (!expression()) return false;
             spaces();
             if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
+            if (fieldType(classStack_.back(), resolved) == AsterValueType::Bool) emit(Op::Truth);
             code_->push_back({Op::SetField, statementLine, resolved});
             return true;
         }
@@ -2251,6 +2318,8 @@ private:
         if (recordProperty) program_.assignments.back().statementSpan.end = position_;
         const int slot = separator == std::string::npos ? slotIndex(resolved) : -1;
         if (slot >= 0) {
+            AsterValueType slotType = AsterValueType::Float;
+            if (declaredType(resolved, slotType) && slotType == AsterValueType::Bool) emit(Op::Truth);
             code_->push_back({Op::StoreSlot, statementLine, {}, static_cast<float>(slot)});
             return true;
         }
@@ -2265,7 +2334,7 @@ private:
                     }
                     if (field.type == AsterFieldType::Clip)
                         return fail("A clip field is set in the Inspector, not by a script.", statementLine);
-                    break; // a float or string field: an ordinary variable
+                    break; // a float, bool or string field: an ordinary variable
                 }
             }
             AsterValueType type = AsterValueType::Float;
@@ -2274,7 +2343,7 @@ private:
             if (!instance && !declaredType(resolved, type))
                 return fail("'" + resolved + "' is not declared. Declare it first: float " + resolved +
                             " = ...;", statementLine);
-            if (!instance && type == AsterValueType::Int) emit(Op::Truncate);
+            if (!instance) convertTo(type);
             if (instance && isStructName(instanceType)) code_->push_back({Op::CopyValue, statementLine});
             code_->push_back({Op::Store, statementLine, std::move(resolved)});
             return true;
@@ -2500,6 +2569,7 @@ private:
         for (const AsterExposedField& field : program_.fields)
             if (field.name == name) {
                 type = field.type == AsterFieldType::Float ? AsterValueType::Float :
+                       field.type == AsterFieldType::Bool ? AsterValueType::Bool :
                        field.type == AsterFieldType::Object ? AsterValueType::Object : AsterValueType::String;
                 return true;
             }
@@ -2525,6 +2595,22 @@ private:
             name = type->parent;
         }
         return false;
+    }
+
+    bool memberIsBool(const std::string& qualified) const {
+        const auto member = program_.members.find(qualified);
+        return member != program_.members.end() && member->second.kind == AsterProgram::Member::Kind::Variable &&
+               member->second.type == AsterValueType::Bool;
+    }
+
+    // The declared type of a class's field (its own or a parent's)
+    AsterValueType fieldType(const std::string& className, const std::string& field) {
+        for (std::string name = className; !name.empty(); name = parentOf(name)) {
+            const auto member = program_.members.find(name + "." + field);
+            if (member != program_.members.end() && member->second.kind == AsterProgram::Member::Kind::Variable)
+                return member->second.type;
+        }
+        return AsterValueType::Float;
     }
 
     bool hasMethod(const std::string& className, const std::string& method) {
@@ -2671,6 +2757,7 @@ private:
     std::vector<LoopJumps> loops_;
     const AsterModuleRules& rules_; // the host's module surface
     bool inFunction_ = false;
+    bool returnsBool_ = false; // the function being parsed was declared `bool name(...)`
     size_t blockDepth_ = 0;
     std::unordered_map<std::string, std::string> moduleAliases_;
     std::vector<std::string> conditions_;
@@ -2762,7 +2849,8 @@ void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScr
         state.variables.try_emplace(name, member.type == AsterValueType::String ? makeString(state, "") : member.initial);
     }
     for (const auto& field : program.fields) {
-        if (field.type == AsterFieldType::Float) state.variables.try_emplace(field.name, field.defaultValue);
+        if (field.type == AsterFieldType::Float || field.type == AsterFieldType::Bool)
+            state.variables.try_emplace(field.name, field.defaultValue);
         else if (field.type == AsterFieldType::String)
             state.variables.try_emplace(field.name, makeString(state, field.defaultText));
         else if (field.type == AsterFieldType::Clip) state.clips.try_emplace(field.name, "");
@@ -3304,9 +3392,20 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::Not: stack.back() = stack.back() == 0.0f ? 1.0f : 0.0f; break;
         case Op::Truncate: stack.back() = std::trunc(stack.back()); break;
         case Op::Jump: pc = i.target; break;
-        case Op::JumpIfFalse: if (pop() == 0) pc = i.target; break;
-        case Op::JumpIfTrue: if (pop() != 0) pc = i.target; break;
+        case Op::Truth:
+            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            stack.back() = stack.back() != 0.0f ? 1.0f : 0.0f;
+            break;
+        case Op::JumpIfFalse:
+            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (pop() == 0) pc = i.target;
+            break;
+        case Op::JumpIfTrue:
+            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (pop() != 0) pc = i.target;
+            break;
         case Op::Assert:
+            if (!plainNumber(stack.back())) return fail(kNotTruth);
             if (pop() == 0.0f) return fail(i.name.empty() ? "Assertion failed." : "Assertion failed: " + i.name);
             break;
         default: {
@@ -3443,6 +3542,29 @@ bool AsterScriptCompiler::accessPublic(const AsterProgram& program, AsterScriptS
                                        std::vector<AsterLogEntry>& output, std::string& error) {
     using Kind = AsterProgram::Member::Kind;
     if (access == AsterMemberAccess::Resolve && member.empty()) return true;
+    for (const AsterExposedField& field : program.fields) {
+        if (field.name != member) continue;
+        if (!field.isPublic) {
+            error = "Script member '" + member + "' is private (declare it 'expose public').";
+            return false;
+        }
+        if (access == AsterMemberAccess::Resolve) return true;
+        if (access == AsterMemberAccess::Call) {
+            error = "'" + member + "' is not a function.";
+            return false;
+        }
+        if (access == AsterMemberAccess::Read) {
+            const auto found = state.variables.find(member);
+            value = found == state.variables.end() ? field.defaultValue : found->second;
+            return true;
+        }
+        if (!plainNumber(value)) {
+            error = "'" + member + "' holds " + (field.type == AsterFieldType::Bool ? "true or false." : "a number.");
+            return false;
+        }
+        state.variables[member] = field.type == AsterFieldType::Bool ? (value != 0.0f ? 1.0f : 0.0f) : value;
+        return true;
+    }
     const auto dot = member.find('.');
     const auto owner = program.members.find(member.substr(0, dot));
     const auto entry = program.members.find(member);
@@ -3467,6 +3589,13 @@ bool AsterScriptCompiler::accessPublic(const AsterProgram& program, AsterScriptS
         return ok;
     }
     if (access != AsterMemberAccess::Call && entry->second.kind == Kind::Variable) {
+        if (access == AsterMemberAccess::Write && entry->second.type == AsterValueType::Bool) {
+            if (!plainNumber(value)) {
+                error = kNotTruth;
+                return false;
+            }
+            value = value != 0.0f ? 1.0f : 0.0f;
+        }
         if (access == AsterMemberAccess::Write) state.variables[member] = value;
         else value = state.variables.at(member);
         return true;

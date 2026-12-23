@@ -47,7 +47,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(expose)\\s+(float|string|object|clip)\\s+([A-Za-z_]\\w*)",
+          "match": "\\b(expose)\\s+(?:(?:public|private)\\s+)?(float|bool|string|object|clip)\\s+([A-Za-z_]\\w*)",
           "captures": {
             "1": { "name": "storage.modifier.aster" },
             "2": { "name": "storage.type.aster" },
@@ -94,7 +94,7 @@
           }
         },
         {
-          "match": "\\b(public|private)\\s+(?:(float|int|string|vec|group|object)\\s+)?([A-Za-z_]\\w*)(?=\\s*\\()",
+          "match": "\\b(public|private)\\s+(?:(float|int|bool|string|vec|group|object)\\s+)?([A-Za-z_]\\w*)(?=\\s*\\()",
           "captures": {
             "1": { "name": "storage.modifier.aster" },
             "2": { "name": "storage.type.aster" },
@@ -102,7 +102,7 @@
           }
         },
         {
-          "match": "\\b(float|int|string|vec|group|object)\\s+([A-Za-z_]\\w*)\\s*=",
+          "match": "\\b(float|int|bool|string|vec|group|object)\\s+([A-Za-z_]\\w*)\\s*=",
           "captures": {
             "1": { "name": "storage.type.aster" },
             "2": { "name": "variable.other.aster" }

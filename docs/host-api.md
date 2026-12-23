@@ -139,6 +139,9 @@ size_t asterObjectReferences(const AsterRuntimeState* state, const char** names,
                              const char** values, size_t capacity);
 ```
 
+A `bool` field (type 4 in `AsterFieldInfo`) is a number to the host: set it with `asterSetVariable`, 1
+or 0, and its default is in `defaultValue`. Hosts built before 0.4.0 do not know the type.
+
 `asterInitializeFields` sets each exposed field's default on the state; call it before overriding
 values with the `asterSet*` functions. The `asterGet*` functions read them back (the strings are
 owned by the state), and `asterObjectReferences` lists every object reference by index.

@@ -183,7 +183,7 @@ ASTER_API int asterCallEntry(const AsterHost* host, AsterLibrary* library,
 
 // A program's exposed fields and clip slots, for the Inspector. Call with null to get the count;
 // the strings belong to the program. `type` is 0 float, 1 object, 2 clip,
-// 3 string.
+// 3 string, 4 bool (a number: 1 or 0).
 typedef struct AsterFieldInfo {
     const char* name;
     int type;

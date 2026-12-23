@@ -92,6 +92,7 @@ one value and `==` compares the text.
 | --- | --- |
 | `float` | a number (the default type) |
 | `int` | a number, truncated when stored |
+| `bool` | `true` or `false` (1 or 0); anything stored in one becomes 1 (not 0) or 0 |
 | `string` | text (interned) |
 | `vec` | a 3D vector: `vec(x, y, z)` |
 | `group` | a list of values |
@@ -106,8 +107,11 @@ lets any value be passed, returned, aliased or stored in a group.
 - `==` / `!=`: numbers compare by value, strings by text, structs field by field, class instances
   by identity.
 - Arithmetic is float arithmetic (`int` only truncates on store).
-- A condition is a comparison (`expression op expression`), chained with `&&` / `||`; a bare
-  expression is not a condition (`if (x)` is a compile error - write `if (x != 0)`).
+- A condition is any expression: a number is true when it is not 0, so `if (open)`, `if (!open)`
+  and `if (speed)` work. Text, vectors, groups and instances are neither true nor false - using one
+  as a condition is a runtime error (compare it: `if (name != "")`).
+- Comparisons, `!`, `&&` and `||` give 1 or 0, and can be stored, passed and returned like any
+  number: `bool near = distance < 2;`. There is no separate runtime type: `log(near)` prints 1 or 0.
 
 ## Declarations
 
@@ -175,15 +179,19 @@ whole run; inside a callback or function it is block scoped. `instance.field` an
 
 ```text
 expose float amount = 5;
+expose bool collide = true;
 expose string key = "Q";
 expose object target;
 expose clip idle;
 ```
 
 Exposed fields are what the host shows and sets (the Inspector in an editor). `float` may have a
-numeric default and `string` a quoted one; `object` and `clip` may not. They are declared at the
+numeric default, `bool` `true` or `false`, and `string` a quoted one; `object` and `clip` may not. They are declared at the
 top level. Exposed object fields read as values (their id text) and can be stored back; exposed
-float and string fields are assignable.
+float, bool and string fields are assignable.
+
+`expose public bool combatMode = false;` (or `public expose`) also lets other scripts import the
+field, to read and to set. Only `float` and `bool` fields can be public; the others are private.
 
 ### Constants and enums
 
@@ -194,7 +202,7 @@ enum Cue { Wave, Lower = 5, Crash }   // Wave = 0, Lower = 5, Crash = 6
 if (value == Cue.Wave) { ... }
 ```
 
-`const NAME = number;` is a named constant. An enum value is read as `Name.Member`; assigning to
+`const NAME = number;` (or `true` / `false`) is a named constant. An enum value is read as `Name.Member`; assigning to
 one is a compile error.
 
 ### Namespaces
@@ -232,8 +240,8 @@ From tighter to looser:
 | disjunction | `a \|\| b` (short circuit) |
 
 `+` also concatenates strings and adds vectors; `-` subtracts vectors; `*` / `/` scale vectors
-by numbers. Comparisons, `&&` and `||` are condition syntax (in `if`, `while`, `for`, `assert` and
-`transition when`); a plain expression stops at arithmetic.
+by numbers. All of these work in any expression, not only in conditions. One comparison does not
+follow another: write `a < b && b < c`, not `a < b < c`.
 
 Special value operations:
 
@@ -468,7 +476,7 @@ See [Declarations](#declarations). Names are qualified with `.`, like module and
 
 | Written | Why it fails | Instead |
 | --- | --- | --- |
-| `if (x) { ... }` | a condition needs a comparison | `if (x != 0) { ... }` |
+| `if (name) { ... }` with text | text is neither true nor false | `if (name != "") { ... }` |
 | `if (x > 0) y = 1;` | braces are required | `if (x > 0) { y = 1; }` |
 | `return;` in a callback | `return` belongs to functions | let the callback end |
 | `transition ...;` inside `on_update` | states and transitions are top-level declarations | put them at the top level |

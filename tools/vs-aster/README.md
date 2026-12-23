@@ -31,7 +31,7 @@ That copies the bundle to `%USERPROFILE%\.vs\Extensions\Aster\`:
 Close and reopen any `.aster` files afterwards. Visual Studio loads TextMate bundles for
 colorization, basic completion and snippets - grammar and snippet files only, no code.
 
-Snippet triggers: `on_start`, `on_update`, `on_event`, `state`, `transition`, `expose-float`,
+Snippet triggers: `on_start`, `on_update`, `on_event`, `state`, `transition`, `expose-float`, `expose-bool`,
 `expose-clip`, `include-script` (type it and press Tab).
 
 ## Diagnostics

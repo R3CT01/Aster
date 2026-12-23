@@ -29,11 +29,16 @@ struct AsterLogEntry {
 struct AsterProgram;
 // Clip fields hold a project-relative .anim path (ScriptFieldValue::objectId).
 // String fields hold their text the same way.
-enum class AsterFieldType { Float, Object, Clip, String };
+enum class AsterFieldType { Float, Object, Clip, String, Bool }; // the numbers cross the C ABI: add at the end
 struct ScriptFieldValue {
     AsterFieldType type = AsterFieldType::Float;
     float number = 0.0f;
     std::string objectId;
+    // Still usable after the script changed the field's type: a number and a bool are both numbers
+    bool fits(AsterFieldType field) const {
+        const auto numeric = [](AsterFieldType t) { return t == AsterFieldType::Float || t == AsterFieldType::Bool; };
+        return type == field || (numeric(type) && numeric(field));
+    }
 };
 using ScriptFieldValues = std::unordered_map<std::string, std::unordered_map<std::string, ScriptFieldValue>>;
 struct AsterExposedField {
@@ -41,6 +46,7 @@ struct AsterExposedField {
     AsterFieldType type;
     float defaultValue = 0.0f;
     std::string defaultText; // a string field's default
+    bool isPublic = false;   // other scripts can import it
 };
 // Byte range [begin, end) in the script source (after any UTF-8 BOM).
 struct AsterSpan {

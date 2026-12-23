@@ -70,7 +70,7 @@ on_event(value) {
 | | |
 | --- | --- |
 | Callbacks | `on_start`, `on_update(deltaTime)`, `on_enter`, `on_exit`, `on_event(value[, extra])` |
-| Values | numbers, `string`, `vec`, `group`, `object`, `clip`, class instances |
+| Values | numbers, `bool`, `string`, `vec`, `group`, `object`, `clip`, class instances |
 | Declarations | typed members, locals and parameters; `public` / `private`; `const`; `enum` |
 | Objects | classes, inheritance, interfaces, copyable structs, `new`, `this`, `super` |
 | Structure | `namespace`, `switch`, `while`, `for`, `for ... in`, `break`, `continue` |

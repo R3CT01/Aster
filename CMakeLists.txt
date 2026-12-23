@@ -63,6 +63,10 @@ if (ASTER_BUILD_TESTS)
     target_link_libraries(aster_abi_test PRIVATE aster)
     add_test(NAME aster_abi COMMAND aster_abi_test)
 
+    add_executable(bool_test tests/bool_test.cpp)
+    target_link_libraries(bool_test PRIVATE aster)
+    add_test(NAME bools COMMAND bool_test)
+
     add_executable(package_test tests/package_test.cpp)
     target_link_libraries(package_test PRIVATE aster_packages)
     add_test(NAME packages COMMAND package_test "${CMAKE_CURRENT_BINARY_DIR}/package_test_scratch")
