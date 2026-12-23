@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-#define ASTER_ABI_VERSION 3u
+#define ASTER_ABI_VERSION 4u
 
 #if defined(_WIN32) && defined(ASTER_SHARED_BUILD)
 #define ASTER_API __declspec(dllexport)
@@ -134,12 +134,15 @@ ASTER_API void asterDestroyState(AsterRuntimeState* state);
 // Sets the defaults of the program's exposed fields on the state (before the host overrides them).
 ASTER_API int asterInitializeFields(const AsterCompiledProgram* program, AsterRuntimeState* state,
                           char* error, size_t errorSize);
-// Host-side values for an exposed field: a number, a scene object id, or a clip asset path.
+// Host-side values for an exposed field: a number, text (ABI 4), a scene object id, or a clip asset path.
 ASTER_API int asterSetVariable(AsterRuntimeState* state, const char* name, float value);
+ASTER_API int asterSetText(AsterRuntimeState* state, const char* name, const char* text);
 ASTER_API int asterSetObjectReference(AsterRuntimeState* state, const char* name, const char* persistentId);
 ASTER_API int asterSetClipReference(AsterRuntimeState* state, const char* name, const char* asset);
 // ... and reading them back (the Inspector shows them). The string is owned by the state.
 ASTER_API int asterGetVariable(const AsterRuntimeState* state, const char* name, float* value);
+// The text is copied out: returns its length (0 when `name` is not a string), writing up to size - 1 bytes.
+ASTER_API size_t asterGetText(const AsterRuntimeState* state, const char* name, char* text, size_t size);
 ASTER_API int asterGetObjectReference(const AsterRuntimeState* state, const char* name, const char** value);
 ASTER_API int asterGetClipReference(const AsterRuntimeState* state, const char* name, const char** value);
 // Every object reference, by index (0..count): names[i] / values[i] for i < capacity.
@@ -179,11 +182,13 @@ ASTER_API int asterCallEntry(const AsterHost* host, AsterLibrary* library,
                              char* error, size_t errorSize);
 
 // A program's exposed fields and clip slots, for the Inspector. Call with null to get the count;
-// the strings belong to the program. `type` is 0 float, 1 object, 2 clip.
+// the strings belong to the program. `type` is 0 float, 1 object, 2 clip,
+// 3 string.
 typedef struct AsterFieldInfo {
     const char* name;
     int type;
     float defaultValue;
+    const char* defaultText; // a string field's default ("" for the others); ABI 4
 } AsterFieldInfo;
 typedef struct AsterClipSlotInfo {
     const char* slot;

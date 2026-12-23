@@ -57,7 +57,7 @@ FAIL Movement.test.ascript
 2 test(s), 1 failed
 
 > aster version
-Aster language ABI 2
+Aster language ABI 4
 ```
 
 `demo.ascript` is a script with an entry point:

@@ -28,7 +28,8 @@ struct AsterLogEntry {
 
 struct AsterProgram;
 // Clip fields hold a project-relative .anim path (ScriptFieldValue::objectId).
-enum class AsterFieldType { Float, Object, Clip };
+// String fields hold their text the same way.
+enum class AsterFieldType { Float, Object, Clip, String };
 struct ScriptFieldValue {
     AsterFieldType type = AsterFieldType::Float;
     float number = 0.0f;
@@ -39,6 +40,7 @@ struct AsterExposedField {
     std::string name;
     AsterFieldType type;
     float defaultValue = 0.0f;
+    std::string defaultText; // a string field's default
 };
 // Byte range [begin, end) in the script source (after any UTF-8 BOM).
 struct AsterSpan {
@@ -221,6 +223,9 @@ public:
                                                              std::vector<AsterLogEntry>& output,
                                                              const AsterModuleRules& modules = {});
     static void initializeFields(const AsterProgram& program, AsterScriptState& state);
+    // A string variable's text, set and read from outside (the Inspector's exposed string fields).
+    static void setText(AsterScriptState& state, const std::string& name, const std::string& text);
+    static bool getText(const AsterScriptState& state, const std::string& name, std::string& text);
     using SliderSetter = std::function<bool(const std::string&, float, std::string&)>;
     using ObjectSetter = std::function<bool(const std::string&, const std::string&, std::string&)>;
     static std::shared_ptr<const AsterProgram> compile(const std::filesystem::path& path,

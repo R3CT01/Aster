@@ -175,14 +175,15 @@ whole run; inside a callback or function it is block scoped. `instance.field` an
 
 ```text
 expose float amount = 5;
+expose string key = "Q";
 expose object target;
 expose clip idle;
 ```
 
 Exposed fields are what the host shows and sets (the Inspector in an editor). `float` may have a
-numeric default; `object` and `clip` may not. They are declared at the top level. Exposed object
-fields read as values (their id text) and can be stored back; exposed float fields are
-assignable.
+numeric default and `string` a quoted one; `object` and `clip` may not. They are declared at the
+top level. Exposed object fields read as values (their id text) and can be stored back; exposed
+float and string fields are assignable.
 
 ### Constants and enums
 

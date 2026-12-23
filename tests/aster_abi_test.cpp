@@ -148,6 +148,34 @@ on_event(value, extra) { Test.value = value + extra; }
     check(asterExecute(&host, library, program, state, ASTER_PHASE_EVENT, 3, 4, error, sizeof(error)) &&
           sink.name == "Test.value" && sink.value == 7.0f, "the event payload did not reach the host");
 
+    // ABI 4: exposed text, with its default, set from outside and handed to a host function
+    {
+        AsterCompiledProgram* text = asterCompile(library, "include Test;\nexpose string key = \"Q\";\nexpose string empty;\n"
+            "string seen = \"\";\non_start { seen = Test.greet(key); Test.value = key.length; key = \"used\"; }\n",
+            "text.ascript", &modules, error, sizeof(error));
+        check(text, error);
+        AsterFieldInfo info[2]{};
+        check(asterExposedFields(text, info, 2) == 2 && info[0].type == 3 && std::string(info[0].defaultText) == "Q" &&
+              info[1].type == 3 && std::string(info[1].defaultText).empty(), "exposed text did not cross the ABI");
+        AsterRuntimeState* values = asterCreateState();
+        char shown[16] = {};
+        check(asterInitializeFields(text, values, error, sizeof(error)) && asterGetText(values, "key", shown, sizeof(shown)) == 1 &&
+              std::string(shown) == "Q", "a text default did not read back");
+        check(asterSetText(values, "key", "LeftShift") && asterGetText(values, "key", shown, 5) == 9 &&
+              std::string(shown) == "Left", "text set by the host did not read back (cut at the buffer)");
+        check(asterExecute(&host, library, text, values, ASTER_PHASE_START, 0, 0, error, sizeof(error)), error);
+        check(sink.value == 9.0f && asterGetText(values, "key", shown, sizeof(shown)) == 4 && std::string(shown) == "used",
+              "the script did not read or store its text field");
+        check(asterGetText(values, "seen", shown, sizeof(shown)) > 0 && std::string(shown).find("Left") != std::string::npos,
+              "text did not reach the host function");
+        check(asterGetText(values, "missing", shown, sizeof(shown)) == 0 && !shown[0], "a missing text was read");
+        asterDestroyState(values);
+        asterFreeProgram(text);
+        check(!asterCompile(library, "expose string key = 5;", "bad.ascript", nullptr, error, sizeof(error)) &&
+              !asterCompile(library, "expose float speed = \"fast\";", "bad.ascript", nullptr, error, sizeof(error)),
+              "a default of the wrong type was accepted");
+    }
+
     // A broken script compiles to null, with its message in the error buffer
     check(!asterCompile(library, "on_start { missing = 1 +; }", "bad.ascript", nullptr, error, sizeof(error)) &&
           std::strlen(error) > 0, "a broken script compiled");

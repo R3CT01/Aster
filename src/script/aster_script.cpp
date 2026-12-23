@@ -967,20 +967,30 @@ private:
         spaces();
         const std::string type = identifier(); spaces();
         const std::string name = identifier();
-        if ((type != "float" && type != "object" && type != "clip") || name.empty())
-            return fail("Expected 'expose float name', 'expose object name' or 'expose clip name'.", statementLine);
+        if ((type != "float" && type != "string" && type != "object" && type != "clip") || name.empty())
+            return fail("Expected 'expose float name', 'expose string name', 'expose object name' or 'expose clip name'.",
+                        statementLine);
         if (moduleAliases_.contains(name) || program_.imports.contains(name) || program_.members.contains(name))
             return fail("'" + name + "' is already in use.", statementLine);
         for (const auto& field : program_.fields) if (field.name == name) return fail("Duplicate exposed field '" + name + "'.", statementLine);
         float value = 0.0f;
+        std::string text;
         spaces();
         if (take('=')) {
-            if (type != "float") return fail("Object and clip fields cannot have a numeric default.", statementLine);
-            if (!numberLiteral(value)) return fail("Expected a finite numeric default.", statementLine);
+            if (type == "string") {
+                spaces();
+                if (!quotedText(statementLine, text)) return false;
+                spaces();
+            } else {
+                if (type != "float") return fail("Object and clip fields cannot have a numeric default.", statementLine);
+                if (!numberLiteral(value)) return fail("Expected a finite numeric default.", statementLine);
+            }
         }
         if (!take(';')) return fail("Expected ';' after exposed field.", statementLine);
         program_.fields.push_back({name, type == "float" ? AsterFieldType::Float :
-                                         type == "object" ? AsterFieldType::Object : AsterFieldType::Clip, value});
+                                         type == "string" ? AsterFieldType::String :
+                                         type == "object" ? AsterFieldType::Object : AsterFieldType::Clip, value,
+                                   std::move(text)});
         return true;
     }
 
@@ -1738,7 +1748,8 @@ private:
                 }
             }
             // A string's length and characters: s.length, s[0]
-            if (declaredType(name, nameType) && nameType == AsterValueType::String && !isExposedField(name)) {
+            if (declaredType(name, nameType) && nameType == AsterValueType::String &&
+                (!isExposedField(name) || isStringField(name))) {
                 if (position_ < source_.size() && source_[position_] == '.') {
                     ++position_;
                     const size_t memberStart = position_;
@@ -2254,7 +2265,7 @@ private:
                     }
                     if (field.type == AsterFieldType::Clip)
                         return fail("A clip field is set in the Inspector, not by a script.", statementLine);
-                    break; // a float field: an ordinary variable
+                    break; // a float or string field: an ordinary variable
                 }
             }
             AsterValueType type = AsterValueType::Float;
@@ -2533,6 +2544,12 @@ private:
 
     bool isStructName(const std::string& className) const { return isStructClass(program_, className); }
 
+    bool isStringField(const std::string& name) const {
+        return std::any_of(program_.fields.begin(), program_.fields.end(), [&](const AsterExposedField& field) {
+            return field.name == name && field.type == AsterFieldType::String;
+        });
+    }
+
     bool isExposedField(const std::string& name) const {
         return std::any_of(program_.fields.begin(), program_.fields.end(),
                            [&](const AsterExposedField& field) { return field.name == name; });
@@ -2725,6 +2742,18 @@ const std::vector<std::string>& AsterScriptCompiler::modules(const AsterProgram&
     return program.modules;
 }
 
+void AsterScriptCompiler::setText(AsterScriptState& state, const std::string& name, const std::string& text) {
+    state.variables[name] = makeString(state, text);
+}
+
+bool AsterScriptCompiler::getText(const AsterScriptState& state, const std::string& name, std::string& text) {
+    const auto found = state.variables.find(name);
+    uint32_t index = 0;
+    if (found == state.variables.end() || !stringIndex(found->second, index) || index >= state.strings.size()) return false;
+    text = state.strings[index];
+    return true;
+}
+
 void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScriptState& state) {
     for (const auto& [name, member] : program.members) {
         if (member.kind != AsterProgram::Member::Kind::Variable) continue;
@@ -2734,6 +2763,8 @@ void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScr
     }
     for (const auto& field : program.fields) {
         if (field.type == AsterFieldType::Float) state.variables.try_emplace(field.name, field.defaultValue);
+        else if (field.type == AsterFieldType::String)
+            state.variables.try_emplace(field.name, makeString(state, field.defaultText));
         else if (field.type == AsterFieldType::Clip) state.clips.try_emplace(field.name, "");
         else state.objectReferences.try_emplace(field.name, "");
     }

@@ -15,19 +15,20 @@ The release artifacts are built by `tools/package_toolchain.ps1` (see
 
 ## 1. The zip and its installer (recommended)
 
-Works on a machine with no Aster at all.
+Works on a machine with no Aster at all. On Windows it needs the Microsoft Visual C++ Redistributable
+(x64), which most machines already have.
 
 ```powershell
-# download aster-0.1.0-windows-x64.zip, then:
-Expand-Archive aster-0.1.0-windows-x64.zip -DestinationPath aster
+# download aster-0.3.0-windows-x64.zip, then:
+Expand-Archive aster-0.3.0-windows-x64.zip -DestinationPath aster
 
 .\aster\install.ps1
-# Added C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.1.0 to your PATH (open a new terminal to use it).
-# Installed Aster 0.1.0 into C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.1.0
+# Added C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.3.0 to your PATH (open a new terminal to use it).
+# Installed Aster 0.3.0 into C:\Users\you\AppData\Roaming\Aster\toolchains\aster\0.3.0
 
 # in a new terminal:
 aster version
-# Aster language ABI 2
+# Aster language ABI 4
 ```
 
 `install.ps1` copies the toolchain to `%APPDATA%\Aster\toolchains\aster\<version>` - where the
@@ -45,11 +46,11 @@ Options:
 The CLI is the package manager, so one small download bootstraps everything.
 
 ```powershell
-# download aster-0.1.0-windows-x64.exe and rename it to aster.exe (or put it on PATH as is)
-aster package install aster-0.1.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
+# download aster-0.3.0-windows-x64.exe and rename it to aster.exe (or put it on PATH as is)
+aster package install aster-0.3.0-windows-x64.asterpkg --root "$env:APPDATA\Aster\toolchains\aster"
 
 aster package list --root "$env:APPDATA\Aster\toolchains\aster"
-# aster 0.1.0
+# aster 0.3.0
 ```
 
 Several versions live side by side in that root; hosts pick one. Once this exists, updates are
@@ -60,7 +61,7 @@ just installing a newer package.
 No scripts, no CLI - just files.
 
 ```powershell
-Expand-Archive aster-0.1.0-windows-x64.zip -DestinationPath "$env:APPDATA\Aster\toolchains\aster\0.1.0"
+Expand-Archive aster-0.3.0-windows-x64.zip -DestinationPath "$env:APPDATA\Aster\toolchains\aster\0.3.0"
 ```
 
 The loader looks for `aster.dll` at `<root>\<version>\aster.dll` (or flat in `<root>`), so that
@@ -98,8 +99,8 @@ when it does not compile), `run` executes it.
 ```powershell
 git clone https://github.com/R3CT01/Aster.git
 cd Aster
-cmake -S . -B out/build/x64-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build out/build/x64-debug
+cmake -S . -B out/build/x64-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out/build/x64-release
 
 # the three artifacts in out\packages\
 .\tools\package_toolchain.ps1
@@ -115,7 +116,7 @@ finishing (skip that with `-NoTest`).
 .\aster\install.ps1 -Uninstall
 
 # route 2 / 3
-Remove-Item "$env:APPDATA\Aster\toolchains\aster\0.1.0" -Recurse
+Remove-Item "$env:APPDATA\Aster\toolchains\aster\0.3.0" -Recurse
 ```
 
 If you added the folder to PATH yourself, remove it from your user environment variables too.

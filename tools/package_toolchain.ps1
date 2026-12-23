@@ -15,7 +15,7 @@ param(
 )
 
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $BuildDir) { $BuildDir = Join-Path $root 'out\build\x64-debug' }
+if (-not $BuildDir) { $BuildDir = Join-Path $root 'out\build\x64-release' } # a debug build only starts where Visual Studio is
 if (-not $Version) { $Version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim() }
 if (-not $Out) { $Out = Join-Path $root 'out\packages' }
 if (-not $Platform) {

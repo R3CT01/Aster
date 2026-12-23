@@ -242,6 +242,20 @@ extern "C" int asterSetVariable(AsterRuntimeState* state, const char* name, floa
     return 1;
 }
 
+extern "C" int asterSetText(AsterRuntimeState* state, const char* name, const char* text) {
+    if (!state || !name || !text) return 0;
+    AsterScriptCompiler::setText(state->state, name, text);
+    return 1;
+}
+
+extern "C" size_t asterGetText(const AsterRuntimeState* state, const char* name, char* text, size_t size) {
+    if (text && size) text[0] = '\0';
+    std::string value;
+    if (!state || !name || !AsterScriptCompiler::getText(state->state, name, value)) return 0;
+    copyError(value, text, size); // cuts off at the buffer's end
+    return value.size();
+}
+
 extern "C" int asterSetObjectReference(AsterRuntimeState* state, const char* name, const char* persistentId) {
     if (!state || !name || !persistentId) return 0;
     state->state.objectReferences[name] = persistentId;
@@ -417,6 +431,7 @@ extern "C" size_t asterExposedFields(const AsterCompiledProgram* program, AsterF
         fields[i].name = exposed[i].name.c_str();
         fields[i].type = static_cast<int>(exposed[i].type);
         fields[i].defaultValue = exposed[i].defaultValue;
+        fields[i].defaultText = exposed[i].defaultText.c_str();
     }
     return exposed.size();
 }

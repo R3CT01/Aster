@@ -169,4 +169,4 @@ tests/          ABI and package tests
 docs/           documentation
 ```
 
-The language is ABI 2. A host checks `asterAbiVersion` before calling anything else.
+The language is ABI 4. A host checks `asterAbiVersion` before calling anything else.

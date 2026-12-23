@@ -129,6 +129,8 @@ int asterInitializeFields(const AsterCompiledProgram* program, AsterRuntimeState
 int asterSetVariable(AsterRuntimeState* state, const char* name, float value);
 int asterSetObjectReference(AsterRuntimeState* state, const char* name, const char* persistentId);
 int asterSetClipReference(AsterRuntimeState* state, const char* name, const char* asset);
+int asterSetText(AsterRuntimeState* state, const char* name, const char* text); // an exposed string (ABI 4)
+size_t asterGetText(const AsterRuntimeState* state, const char* name, char* text, size_t size);
 
 int asterGetVariable(const AsterRuntimeState* state, const char* name, float* value);
 int asterGetObjectReference(const AsterRuntimeState* state, const char* name, const char** value);

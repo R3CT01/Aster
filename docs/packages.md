@@ -66,8 +66,8 @@ whose dependency ranges cannot be met fails with the conflict chain and changes 
 A toolchain is a package with `kind toolchain`: the language DLL, the CLI, the headers and the libraries. Unlike a library it installs **side by side by version** (`<root>/<version>/`), because a host may pick any installed language version - and it writes no lockfile.
 
 ```text
-aster-0.1.0-windows-x64.asterpkg
-    package.aster          package "aster" / version 0.1.0 / kind toolchain
+aster-0.3.0-windows-x64.asterpkg
+    package.aster          package "aster" / version 0.3.0 / kind toolchain
     aster.dll              the language
     aster.exe              the command line
     include/script/        aster_script.h, aster_abi.h

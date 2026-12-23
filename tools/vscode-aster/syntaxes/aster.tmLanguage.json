@@ -47,7 +47,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(expose)\\s+(float|object|clip)\\s+([A-Za-z_]\\w*)",
+          "match": "\\b(expose)\\s+(float|string|object|clip)\\s+([A-Za-z_]\\w*)",
           "captures": {
             "1": { "name": "storage.modifier.aster" },
             "2": { "name": "storage.type.aster" },
