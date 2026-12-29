@@ -20,6 +20,7 @@ enum class AsterValueType : uint8_t { Float, Int, String, Vec, Group, Object, Bo
 
 enum class Op {
     Literal, LiteralString, Load, LoadSlot, StoreSlot, DeclareLocal, DeltaTime, EventValue, EventExtra, StartTimer, TimerFinished, Store, SetProperty, SetObjectProperty, GetProperty, SetClipProperty, GetClipProperty, HostCall,
+    NewHostObject, HostObject, CallHostMethod,
     NewInstance, GetField, SetField, CallMethod, MakeVec, GetVec, SetVec, VecLength, MakeGroup, GroupAdd, GroupLength, GroupGet, GroupSet, GroupRemove, GroupInsert, GroupContains, StringLength, StringIndex, Assert, CopyValue, MakeConstant, LoadObject, StoreObject, SetObjectValue,
     Math,
     Log, LogValue, Negate, Not, Add, Subtract, Multiply, Divide, Truncate, Truth,
@@ -221,6 +222,11 @@ struct AsterProgram {
         std::vector<std::string> fields;
         std::vector<float> defaults;
         std::vector<std::string> methods;
+        // A class of a module, whose objects the host keeps (AsterFunctionRule)
+        std::string host;                                          // "Ui.Text" ("" = a script's class)
+        std::string shared;                                        // an object of it the module always has
+        std::vector<std::string> readOnly;                         // fields scripts cannot write
+        std::unordered_map<std::string, std::pair<int, int>> args; // how many values its methods take
     };
     std::filesystem::path path;
     std::array<std::vector<Instruction>, 5> code;
@@ -499,7 +505,9 @@ private:
                     paramTyped = true;
                     spaces();
                     param = identifier();
-                } else if (isClass(param)) { // an instance parameter: Box box
+                } else if (!qualifiedTail(param)) {
+                    return false;
+                } else if (isClass(param)) { // an instance parameter: Box box, Ui.Text text
                     paramClass = param;
                     paramTyped = true;
                     spaces();
@@ -586,6 +594,7 @@ private:
                         base += "." + identifier();
                     }
                     if (!isClass(base)) return fail("Unknown parent class or interface '" + base + "'.", line);
+                    if (hostClass(base)) return fail("'" + base + "' cannot be a parent class: keep one as a field's value instead.", line);
                     if (base == qualified) return fail("A class cannot inherit from itself.", line);
                     if (isInterface(base)) {
                         sawInterface = true;
@@ -1062,8 +1071,19 @@ private:
             spaces();
             if (!take('(')) return fail("Expected '(' after new " + made + ".", statementLine);
             spaces();
-            if (!take(')')) return fail("Classes are created with no arguments yet.", statementLine);
-            code_->push_back({Op::NewInstance, statementLine, made});
+            if (const AsterProgram::Class* type = hostClass(made)) {
+                const auto wanted = type->args.find("new");
+                if (wanted == type->args.end())
+                    return fail("'" + made + "' cannot be created" +
+                                (type->shared.empty() ? "." : ": there is one already, " + type->shared + "."), statementLine);
+                const std::pair<int, int> range = wanted->second;
+                size_t arguments = 0;
+                if (!argumentList(nullptr, arguments) || !argumentCount("new " + made, range, arguments)) return false;
+                code_->push_back({Op::NewHostObject, statementLine, made, static_cast<float>(arguments)});
+            } else {
+                if (!take(')')) return fail("Classes are created with no arguments yet.", statementLine);
+                code_->push_back({Op::NewInstance, statementLine, made});
+            }
         } else if (!expression()) {
             return false;
         }
@@ -1096,8 +1116,13 @@ private:
             spaces();
         }
         if (type == "const") return fail(kConstExposed, statementLine);
+        while (take('.')) type += "." + identifier();
+        const AsterProgram::Class* host = hostClass(type); // expose Ui.Text title;
+        spaces();
         const std::string name = identifier();
-        if ((type != "float" && type != "bool" && type != "string" && type != "object" && type != "clip") || name.empty())
+        if (!host && type.find('.') != std::string::npos)
+            return fail("There is no '" + type + "' to expose (is its module included?).", statementLine);
+        if ((!host && type != "float" && type != "bool" && type != "string" && type != "object" && type != "clip") || name.empty())
             return fail("Expected 'expose float name', 'expose bool name', 'expose string name', 'expose object name' "
                         "or 'expose clip name'.", statementLine);
         // An import hands over one number: text and references belong to the script that holds them
@@ -1116,7 +1141,8 @@ private:
                 spaces();
             } else {
                 if (type != "float" && type != "bool")
-                    return fail("Object and clip fields cannot have a numeric default.", statementLine);
+                    return fail(host ? "'" + name + "' is chosen in the editor: 'expose " + type + " " + name + ";' takes no value." :
+                                       std::string("Object and clip fields cannot have a numeric default."), statementLine);
                 if (!plainValue(value))
                     return fail(type == "bool" ? "Expected true or false." : "Expected a finite numeric default.",
                                 statementLine);
@@ -1127,8 +1153,10 @@ private:
         program_.fields.push_back({name, type == "float" ? AsterFieldType::Float :
                                          type == "bool" ? AsterFieldType::Bool :
                                          type == "string" ? AsterFieldType::String :
-                                         type == "object" ? AsterFieldType::Object : AsterFieldType::Clip, value,
-                                   std::move(text), isPublic});
+                                         type == "object" ? AsterFieldType::Object :
+                                         host ? AsterFieldType::HostObject : AsterFieldType::Clip, value,
+                                   host ? host->host : std::move(text), isPublic});
+        if (host) instanceMembers_[name] = type; // from here on it is used like one the script made
         return true;
     }
 
@@ -1673,19 +1701,85 @@ private:
             }
         if (!rule) return fail("Unknown " + module + " function '" + function + "'.");
         size_t arguments = 0;
-        if (!argumentList(nullptr, arguments)) return false;
-        if (arguments < static_cast<size_t>(rule->minArgs) ||
-            arguments > static_cast<size_t>(rule->maxArgs))
-            return fail(module + "." + function + " takes " +
-                        (rule->minArgs == rule->maxArgs
-                             ? std::to_string(rule->minArgs)
-                             : std::to_string(rule->minArgs) + " to " + std::to_string(rule->maxArgs)) +
-                        " value(s).");
+        if (!argumentList(nullptr, arguments) ||
+            !argumentCount(module + "." + function, {rule->minArgs, rule->maxArgs}, arguments)) return false;
         code_->push_back({Op::HostCall, line_, module + "." + function, static_cast<float>(arguments)});
         return true;
     }
 
+    bool argumentCount(const std::string& what, std::pair<int, int> range, size_t given) {
+        const int count = static_cast<int>(given);
+        if (count >= range.first && count <= range.second) return true;
+        return fail(what + " takes " + (range.first == range.second ? std::to_string(range.first) :
+                    std::to_string(range.first) + " to " + std::to_string(range.second)) + " value(s).");
+    }
+
+    // The classes a module's host offers, under the name the script gave the module: Ui.Text, and the
+    // objects it always has (Ui.objective).
+    void declareHostClasses(const std::string& module, const std::string& alias) {
+        for (const AsterFunctionRule& rule : rules_.functions) {
+            const size_t dot = rule.name.find('.');
+            if (rule.module != module || dot == std::string::npos) continue;
+            const std::string name = alias + "." + rule.name.substr(0, dot), member = rule.name.substr(dot + 1);
+            if (!isClass(name)) {
+                program_.members.try_emplace(name, AsterProgram::Member{AsterProgram::Member::Kind::Class, false});
+                program_.classes.push_back({name});
+                program_.classes.back().host = module + "." + rule.name.substr(0, dot);
+            }
+            AsterProgram::Class& type = *findClass(name);
+            if (rule.minArgs == AsterFunctionRule::kObject) {
+                type.shared = alias + "." + member;
+                instanceMembers_[type.shared] = name;
+                hostObjects_.insert(type.shared);
+            } else if (rule.minArgs == AsterFunctionRule::kField || rule.minArgs == AsterFunctionRule::kReadOnly) {
+                type.fields.push_back(member);
+                if (rule.minArgs == AsterFunctionRule::kReadOnly) type.readOnly.push_back(member);
+            } else {
+                if (member != "new") type.methods.push_back(member);
+                type.args[member] = {rule.minArgs, rule.maxArgs};
+            }
+        }
+    }
+
+    const AsterProgram::Class* hostClass(const std::string& name) {
+        const AsterProgram::Class* type = name.empty() ? nullptr : findClass(name);
+        return type && !type->host.empty() ? type : nullptr;
+    }
+
+    // "hint.size", "Ui.objective.size": a variable holding an instance, and what is asked of it
+    bool splitReceiver(const std::string& name, std::string& receiver, std::string& member) const {
+        const size_t dot = name.find_last_of('.');
+        if (dot == std::string::npos) return false;
+        receiver = name.substr(0, dot);
+        member = name.substr(dot + 1);
+        return !instanceClass(receiver).empty();
+    }
+
+    bool failOnClass(const std::string& type, size_t line) {
+        return fail("'" + type + "' is a kind of object, not one of them: make one first, " + type + " name = new " + type + "(...);", line);
+    }
+
+    std::string listed(const std::vector<std::string>& names) const {
+        std::string text;
+        for (const std::string& name : names) text += (text.empty() ? "" : ", ") + name;
+        return text;
+    }
+
     bool call(const std::string& name) {
+        if (std::string receiver, method; splitReceiver(name, receiver, method))
+            if (const AsterProgram::Class* type = hostClass(instanceClass(receiver))) {
+                const auto wanted = type->args.find(method);
+                if (wanted == type->args.end() || method == "new")
+                    return fail("'" + type->name + "' has no '" + method + "' to call (" + listed(type->methods) + ").");
+                const std::pair<int, int> range = wanted->second;
+                emitReceiverLoad(receiver, line_);
+                size_t arguments = 0;
+                if (!argumentList(nullptr, arguments) || !argumentCount(name, range, arguments)) return false;
+                code_->push_back({Op::CallHostMethod, line_, method, static_cast<float>(arguments)});
+                return true;
+            }
+        if (const size_t last = name.find_last_of('.'); last != std::string::npos && hostClass(name.substr(0, last)))
+            return failOnClass(name.substr(0, last), line_);
         // instance.method(...) - a receiver, not a plain function
         const size_t dot = name.find('.');
         // Module.function(...) - a host function, also as a statement of its own
@@ -1812,7 +1906,8 @@ private:
                     ++next;
                 if (next == scan + 1) break;
                 const std::string candidate = name + source_.substr(scan, next - scan);
-                if (!isClass(candidate) && !program_.members.contains(candidate) && !enumValues_.contains(candidate))
+                if (!isClass(candidate) && !program_.members.contains(candidate) && !enumValues_.contains(candidate) &&
+                    !hostObjects_.contains(candidate))
                     break;
                 name = candidate;
                 scan = next;
@@ -1950,8 +2045,7 @@ private:
                     ++position_;
                     return call(name + "." + property);
                 }
-                if (!hasField(type, property))
-                    return fail("Unknown field '" + type + "." + property + "'.");
+                if (!hasField(type, property)) return failField(type, property, line_);
                 emitReceiverLoad(name, line_);
                 code_->push_back({Op::GetField, line_, property});
                 return true;
@@ -2266,20 +2360,43 @@ private:
     // x += e;  x -= e;  x *= e;  x /= e;  x++;  x--;   (as x = x op e)
     bool compoundAssignment(const std::string& name, char op, size_t statementLine, bool increment) {
         if (isConstant(name)) return failConstant(name, statementLine);
-        if (!emitTargetRead(name, statementLine)) return false;
+        std::string receiver, field;
+        const bool onInstance = splitReceiver(name, receiver, field);
+        if (onInstance) {
+            if (!writableField(instanceClass(receiver), field, statementLine)) return false;
+            emitReceiverLoad(receiver, statementLine); // for the write
+            emitReceiverLoad(receiver, statementLine);
+            code_->push_back({Op::GetField, statementLine, field});
+        } else if (!emitTargetRead(name, statementLine)) return false;
         spaces();
         if (increment) code_->push_back({Op::Literal, statementLine, {}, 1.0f});
         else if (!expression()) return false;
         emit(op == '+' ? Op::Add : op == '-' ? Op::Subtract : op == '*' ? Op::Multiply : Op::Divide);
         spaces();
         if (!take(';')) return fail("Expected ';' after assignment.", statementLine);
-        return emitTargetWrite(name, statementLine);
+        if (!onInstance) return emitTargetWrite(name, statementLine);
+        convertTo(fieldType(instanceClass(receiver), field));
+        code_->push_back({Op::SetField, statementLine, field});
+        return true;
+    }
+
+    bool failField(const std::string& type, const std::string& field, size_t line) {
+        const AsterProgram::Class* host = hostClass(type);
+        return fail(host ? "'" + type + "' has no '" + field + "' (" + listed(host->fields) + ")."
+                         : "Unknown field '" + type + "." + field + "'.", line);
+    }
+
+    bool writableField(const std::string& type, const std::string& field, size_t line) {
+        if (!hasField(type, field)) return failField(type, field, line);
+        const AsterProgram::Class* host = hostClass(type);
+        return !host || std::find(host->readOnly.begin(), host->readOnly.end(), field) == host->readOnly.end() ||
+               fail("'" + type + "." + field + "' is read-only.", line);
     }
 
     // instance.field = expression;
     bool instanceAssignment(const std::string& instanceName, const std::string& field, size_t statementLine) {
         const std::string type = instanceClass(instanceName);
-        if (!hasField(type, field)) return fail("Unknown field '" + type + "." + field + "'.", statementLine);
+        if (!writableField(type, field, statementLine)) return false;
         emitReceiverLoad(instanceName, statementLine);
         spaces();
         if (!expression()) return false;
@@ -2295,6 +2412,12 @@ private:
         if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name.front())) || name.front() == '_'))
             return fail("Expected an assignment target.", statementLine);
         if (isConstant(name)) return failConstant(name, statementLine);
+        if (hostObjects_.contains(name))
+            return fail("'" + name + "' always stays the same object: change what it has, not the object itself.", statementLine);
+        if (std::string receiver, field; splitReceiver(name, receiver, field) && hostObjects_.contains(receiver))
+            return instanceAssignment(receiver, field, statementLine);
+        if (const size_t last = name.find_last_of('.'); last != std::string::npos && hostClass(name.substr(0, last)))
+            return failOnClass(name.substr(0, last), statementLine);
         std::string resolved = name;
         const size_t separator = resolved.find('.');
         const auto prefix = resolved.substr(0, separator);
@@ -2581,6 +2704,7 @@ private:
             return true;
         }
         moduleAliases_[alias] = module;
+        declareHostClasses(module, alias);
         if (std::find(program_.modules.begin(), program_.modules.end(), module) == program_.modules.end())
             program_.modules.push_back(module);
         return true;
@@ -2852,7 +2976,11 @@ private:
     void emitReceiverLoad(const std::string& name, size_t line) {
         if (const int slot = slotIndex(name); slot >= 0)
             code_->push_back({Op::LoadSlot, line, {}, static_cast<float>(slot)});
-        else
+        else if (hostObjects_.contains(name)) {
+            Instruction instruction{Op::HostObject, line, name.substr(name.find_last_of('.') + 1)};
+            instruction.objectField = instanceClass(name);
+            code_->push_back(std::move(instruction));
+        } else
             code_->push_back({Op::Load, line, name});
     }
 
@@ -2884,6 +3012,7 @@ private:
         "An exposed field is set in the Inspector, so it cannot be const.";
     std::unordered_map<std::string, float> enumValues_; // "Cue.Wave" -> 0 (compile-time constants)
     std::unordered_set<std::string> constantInstances_; // top level: const Name door = new Name();
+    std::unordered_set<std::string> hostObjects_; // objects a module always has: "Ui.objective"
     std::vector<std::string> includeStack_; // static module paths being included (cycle check)
     std::unordered_map<std::string, std::string> instanceMembers_; // top level: instance name -> class
     std::vector<std::unordered_map<std::string, std::string>> instanceScopes_; // per block
@@ -2985,6 +3114,16 @@ bool AsterScriptCompiler::getText(const AsterScriptState& state, const std::stri
     return true;
 }
 
+void AsterScriptCompiler::setVariable(AsterScriptState& state, const std::string& name, float value) {
+    const auto known = state.variables.find(name);
+    if (known != state.variables.end())
+        if (AsterInstance* instance = instanceFrom(known->second, state); instance && !instance->hostClass.empty()) {
+            instance->hostObject = value; // an exposed Ui.Text: the number of the one that was chosen
+            return;
+        }
+    state.variables[name] = value;
+}
+
 void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScriptState& state) {
     for (const auto& [name, member] : program.members) {
         if (member.kind != AsterProgram::Member::Kind::Variable) continue;
@@ -3000,6 +3139,15 @@ void AsterScriptCompiler::initializeFields(const AsterProgram& program, AsterScr
         else if (field.type == AsterFieldType::String)
             state.variables.try_emplace(field.name, makeString(state, field.defaultText));
         else if (field.type == AsterFieldType::Clip) state.clips.try_emplace(field.name, "");
+        else if (field.type == AsterFieldType::HostObject) {
+            if (state.variables.contains(field.name)) continue;
+            AsterInstance empty; // the host says which object it is (asterSetVariable)
+            empty.hostClass = field.defaultText;
+            for (const AsterProgram::Class& type : program.classes)
+                if (type.host == empty.hostClass) empty.className = type.name;
+            state.instances.push_back(std::move(empty));
+            state.variables[field.name] = instanceValue(static_cast<uint32_t>(state.instances.size() - 1));
+        }
         else state.objectReferences.try_emplace(field.name, "");
     }
     // Member initializer expressions, in declaration order (the host overrides them afterwards)
@@ -3126,6 +3274,67 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         };
         if (execution.remaining == 0) return fail("Script instruction limit exceeded.");
         --execution.remaining;
+        // The last `count` values on the stack, as a host function's arguments from `first` on
+        auto popArguments = [&](std::vector<AsterScriptValue>& arguments, size_t first, size_t count) {
+            for (size_t argument = first + count; argument-- > first;) {
+                const float value = pop();
+                uint32_t index = 0;
+                AsterScriptValue& slot = arguments[argument];
+                if (stringIndex(value, index)) {
+                    slot.kind = AsterScriptValue::Kind::Text;
+                    slot.text = textOf(state, value);
+                } else if (vecIndex(value, index) || groupIndex(value, index) || instanceIndex(value, index)) {
+                    return fail("Only numbers, strings and object references can be passed to a host function.");
+                } else {
+                    slot.kind = AsterScriptValue::Kind::Number;
+                    slot.number = value;
+                }
+            }
+            return true;
+        };
+        // Module.function, or Module.Class.member for an object the host keeps; its result becomes a value
+        auto callHost = [&](const std::string& name, const std::vector<AsterScriptValue>& arguments, float& value) {
+            if (!bindings.callHost) return fail("'" + name + "' is not available in this host.");
+            const size_t dot = name.find('.');
+            const std::string module = name.substr(0, dot);
+            const std::string function = dot == std::string::npos ? name : name.substr(dot + 1);
+            AsterScriptValue result;
+            std::string error;
+            if (!bindings.callHost(module, function, arguments, result, error))
+                return fail(error.empty() ? "Host function '" + name + "' failed." : error);
+            value = result.kind == AsterScriptValue::Kind::Text ? makeString(state, result.text) : result.number;
+            return true;
+        };
+        auto pushHostObject = [&](const std::string& className, const std::string& maker,
+                                  const std::vector<AsterScriptValue>& arguments) {
+            const auto type = std::find_if(program.classes.begin(), program.classes.end(),
+                [&](const AsterProgram::Class& value) { return value.name == className; });
+            if (type == program.classes.end()) return fail("Unknown class '" + className + "'.");
+            AsterInstance instance;
+            instance.className = className;
+            instance.hostClass = type->host;
+            if (!callHost(type->host + "." + maker, arguments, instance.hostObject)) return false;
+            state.instances.push_back(std::move(instance));
+            stack.push_back(instanceValue(static_cast<uint32_t>(state.instances.size() - 1)));
+            return true;
+        };
+        // An exposed field nothing was put in: false in a condition, and an error when it is used
+        auto chosen = [&](const AsterInstance& instance) {
+            return instance.hostObject != 0.0f || fail("No " + instance.hostClass + " was put in this exposed field.");
+        };
+        auto asTruth = [&] {
+            if (const AsterInstance* instance = instanceFrom(stack.back(), state); instance && !instance->hostClass.empty())
+                stack.back() = instance->hostObject != 0.0f ? 1.0f : 0.0f;
+        };
+        auto decide = [&] {
+            asTruth();
+            return plainNumber(stack.back()) || fail(kNotTruth);
+        };
+        auto numbered = [](float value) {
+            AsterScriptValue argument;
+            argument.number = value;
+            return argument;
+        };
         switch (i.op) {
         case Op::Literal: stack.push_back(i.value); break;
         case Op::LiteralString: stack.push_back(makeString(state, i.name)); break;
@@ -3330,12 +3539,30 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::GetField: {
             const AsterInstance* instance = instanceFrom(pop(), state);
             if (!instance) return fail("A field was read from a value that is not an instance.");
+            if (!instance->hostClass.empty()) {
+                float value = 0.0f;
+                if (!chosen(*instance)) return false;
+                if (!callHost(instance->hostClass + "." + i.name, {numbered(instance->hostObject)}, value)) return false;
+                stack.push_back(value);
+                break;
+            }
             const auto field = instance->fields.find(i.name);
             if (field == instance->fields.end()) return fail("Unknown field '" + i.name + "'.");
             stack.push_back(field->second);
             break;
         }
         case Op::SetField: {
+            if (stack.size() >= 2)
+                if (const AsterInstance* instance = instanceFrom(stack[stack.size() - 2], state);
+                    instance && !instance->hostClass.empty()) {
+                    if (!chosen(*instance)) return false;
+                    std::vector<AsterScriptValue> arguments{numbered(instance->hostObject), {}};
+                    float ignored = 0.0f;
+                    if (!popArguments(arguments, 1, 1)) return false;
+                    pop();
+                    if (!callHost(instance->hostClass + "." + i.name, arguments, ignored)) return false;
+                    break;
+                }
             const float value = pop();
             AsterInstance* instance = instanceFrom(pop(), state);
             if (!instance) return fail("A field was written on a value that is not an instance.");
@@ -3525,30 +3752,40 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::HostCall: {
             const size_t count = static_cast<size_t>(i.value);
             std::vector<AsterScriptValue> arguments(count);
-            for (size_t argument = count; argument > 0; --argument) {
-                const float value = pop();
-                uint32_t index = 0;
-                AsterScriptValue& slot = arguments[argument - 1];
-                if (stringIndex(value, index)) {
-                    slot.kind = AsterScriptValue::Kind::Text;
-                    slot.text = textOf(state, value);
-                } else if (vecIndex(value, index) || groupIndex(value, index) || instanceIndex(value, index)) {
-                    return fail("Only numbers, strings and object references can be passed to a host function.");
-                } else {
-                    slot.kind = AsterScriptValue::Kind::Number;
-                    slot.number = value;
-                }
+            float value = 0.0f;
+            if (!popArguments(arguments, 0, count) || !callHost(i.name, arguments, value)) return false;
+            stack.push_back(value);
+            break;
+        }
+        case Op::NewHostObject: { // new Ui.Text(...)
+            const size_t count = static_cast<size_t>(i.value);
+            std::vector<AsterScriptValue> arguments(count);
+            if (!popArguments(arguments, 0, count) || !pushHostObject(i.name, "new", arguments)) return false;
+            break;
+        }
+        case Op::HostObject: { // Ui.objective: the same object every time
+            const std::string key = i.objectField + "." + i.name;
+            const auto known = state.hostObjects.find(key);
+            if (known != state.hostObjects.end()) {
+                stack.push_back(known->second);
+                break;
             }
-            if (!bindings.callHost) return fail("'" + i.name + "' is not available in this host.");
-            const size_t dot = i.name.find('.');
-            const std::string module = i.name.substr(0, dot);
-            const std::string function = dot == std::string::npos ? i.name : i.name.substr(dot + 1);
-            AsterScriptValue result;
-            std::string error;
-            if (!bindings.callHost(module, function, arguments, result, error))
-                return fail(error.empty() ? "Host function '" + i.name + "' failed." : error);
-            stack.push_back(result.kind == AsterScriptValue::Kind::Text ? makeString(state, result.text)
-                                                                        : result.number);
+            if (!pushHostObject(i.objectField, i.name, {})) return false;
+            state.hostObjects[key] = stack.back();
+            break;
+        }
+        case Op::CallHostMethod: {
+            const size_t count = static_cast<size_t>(i.value);
+            std::vector<AsterScriptValue> arguments(count + 1);
+            if (!popArguments(arguments, 1, count)) return false;
+            const AsterInstance* instance = instanceFrom(pop(), state);
+            if (!instance || instance->hostClass.empty())
+                return fail("'" + i.name + "' was called on a value that is not an object with it.");
+            if (!chosen(*instance)) return false;
+            arguments[0] = numbered(instance->hostObject);
+            float value = 0.0f;
+            if (!callHost(instance->hostClass + "." + i.name, arguments, value)) return false;
+            stack.push_back(value);
             break;
         }
         case Op::SetClipProperty: {
@@ -3569,23 +3806,23 @@ static bool runCode(const AsterProgram& program, const std::vector<Instruction>&
         case Op::Log: output.push_back({i.level, i.name, program.path, i.line}); break;
         case Op::LogValue: output.push_back({i.level, textOf(state, pop()), program.path, i.line}); break;
         case Op::Negate: stack.back() = -stack.back(); break;
-        case Op::Not: stack.back() = stack.back() == 0.0f ? 1.0f : 0.0f; break;
+        case Op::Not: asTruth(); stack.back() = stack.back() == 0.0f ? 1.0f : 0.0f; break;
         case Op::Truncate: stack.back() = std::trunc(stack.back()); break;
         case Op::Jump: pc = i.target; break;
         case Op::Truth:
-            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (!decide()) return false;
             stack.back() = stack.back() != 0.0f ? 1.0f : 0.0f;
             break;
         case Op::JumpIfFalse:
-            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (!decide()) return false;
             if (pop() == 0) pc = i.target;
             break;
         case Op::JumpIfTrue:
-            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (!decide()) return false;
             if (pop() != 0) pc = i.target;
             break;
         case Op::Assert:
-            if (!plainNumber(stack.back())) return fail(kNotTruth);
+            if (!decide()) return false;
             if (pop() == 0.0f) return fail(i.name.empty() ? "Assertion failed." : "Assertion failed: " + i.name);
             break;
         default: {

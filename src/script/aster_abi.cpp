@@ -238,7 +238,7 @@ extern "C" int asterInitializeFields(const AsterCompiledProgram* program, AsterR
 
 extern "C" int asterSetVariable(AsterRuntimeState* state, const char* name, float value) {
     if (!state || !name) return 0;
-    state->state.variables[name] = value;
+    AsterScriptCompiler::setVariable(state->state, name, value);
     return 1;
 }
 

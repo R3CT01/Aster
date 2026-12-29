@@ -51,6 +51,9 @@ struct Console {
     std::vector<std::filesystem::path> scriptRoots;       // dotted imports: project script folders
     std::vector<std::filesystem::path> packageRoots;      // ... and installed package folders
     aster_std::Host standard;                            // Io, File, Os and Time
+    struct Kept { int kind = ASTER_VALUE_NUMBER; float number = 0.0f; std::string text; };
+    std::unordered_map<std::string, Kept> textFields;    // "1.size": what a Ui.Text was given
+    int texts = 0;
 };
 
 int consoleSet(void* user, const char* name, float value, char*, size_t) {
@@ -102,6 +105,26 @@ int consoleCall(void* user, const char* module, const char* function, const Aste
         *result = {};
         result->kind = name ? ASTER_VALUE_TEXT : ASTER_VALUE_NUMBER;
         result->text = name ? "" : nullptr;
+        return 1;
+    }
+    if (std::string_view(module) == "Ui") { // no screen: a text only remembers what it was given
+        auto& console = *static_cast<Console*>(user);
+        const std::string name = function, member = name.substr(name.find('.') + 1);
+        *result = {};
+        if (member == "new") {
+            result->number = static_cast<float>(++console.texts);
+            if (count) console.textFields[std::to_string(console.texts) + (name.starts_with("Image") ? ".picture" : ".text")] = {args[0].kind, args[0].number, args[0].text ? args[0].text : ""};
+            return 1;
+        }
+        if (member == "objective") return static_cast<int>(result->number = 1);
+        const std::string id = name.starts_with("Objective") ? "objective" : std::to_string(static_cast<int>(args[0].number));
+        if (member == "show" || member == "hide") console.textFields[id + ".visible"] = {ASTER_VALUE_NUMBER, member == "show" ? 1.0f : 0.0f, {}};
+        auto& field = console.textFields[id + "." + member];
+        if (count > 1) field = {args[1].kind, args[1].number, args[1].text ? args[1].text : ""};
+        else if (!field.kind && (member == "text" || member == "picture" || member == "color" || member == "align")) field.kind = ASTER_VALUE_TEXT;
+        result->kind = field.kind;
+        result->number = field.number;
+        result->text = field.text.c_str();
         return 1;
     }
     return static_cast<Console*>(user)->standard.call(module, function, args, count, result, error, errorSize);

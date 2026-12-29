@@ -344,6 +344,24 @@ typedef struct AsterHostFunction {
 } AsterHostFunction;
 ```
 
+A name with a dot, `Class.member`, belongs to a class of the module whose objects the host keeps. Scripts
+write `Ui.Text hint = new Ui.Text("Press E"); hint.size = 40; hint.show();`, and the host gets calls:
+
+| Entry | Script | `call` gets | returns |
+| --- | --- | --- | --- |
+| `{"Ui", "Text.new", 0, 1}` | `new Ui.Text("Press E")` | the values | the object's number |
+| `{"Ui", "Text.show", 0, 0}` | `hint.show()` | the number, then the values | a value |
+| `{"Ui", "Text.size", ASTER_MEMBER_FIELD, 0}` | `x = hint.size` / `hint.size = 40` | the number / the number and the value | the field |
+| `{"Ui", "Text.visible", ASTER_MEMBER_READ_ONLY, 0}` | `hint.visible` | the number | the field |
+| `{"Ui", "Title.title", ASTER_MEMBER_OBJECT, 0}` | `Ui.title` | nothing | the number of the one that is always there |
+
+An exposed one (`expose Ui.Text title;`) is a field of type 5 with `defaultText` `"Ui.Text"`. Before the script
+starts, `asterSetVariable` with the number of the object that was chosen puts it in; 0 means none, so number
+objects from 1.
+
+The numbers are the host's: do not use one again for another object while a script may still hold it. A class
+without `new` cannot be created. This needs no new ABI version: an older library ignores such entries.
+
 - `names` - the modules a script may `include` (`Camera`, `Animation`, ...).
 - `clipSlots` - Player Locomotion clip slot names (`Animation.walk = walkClip;`).
 - `pathModules` - modules whose property names are dotted paths (`Ui.hud.clicked`).

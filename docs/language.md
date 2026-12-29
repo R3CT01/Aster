@@ -183,6 +183,7 @@ expose bool collide = true;
 expose string key = "Q";
 expose object target;
 expose clip idle;
+expose Ui.Text title;     // with include Ui: an object of the host (see Objects a module offers)
 ```
 
 Exposed fields are what the host shows and sets (the Inspector in an editor). `float` may have a
@@ -428,6 +429,29 @@ declared. The Aster standard library ships `io`, `file`, `os` and `time`:
 | `time` | `now()`, `sleep(seconds)` |
 
 Only numbers, strings and object references can be passed to a host function.
+
+### Objects a module offers
+
+A module can have classes of its own. Their objects are made with `new`, some with values, and belong to the
+host: setting a field or calling a method reaches it at once.
+
+```text
+include Ui;
+Ui.Text hint = new Ui.Text("Press E");
+
+on_start { hint.size = 40; hint.show(); }
+on_update(deltaTime) { hint.x += 20 * deltaTime; }
+```
+
+- `Ui.Text` is used like any class name: for a member, a local or a parameter (`float grow(Ui.Text text)`).
+  Another name for the same object is the same object, and `==` says so.
+- A module can also have an object that is always there (`Ui.title.show();`): it is not made, and its name
+  cannot be given another object.
+- A field or method the class does not have, and writing one that is read-only, are errors when the script is
+  checked. What the host refuses at run time (a removed object, a wrong value) is an error `catch` can take.
+- These classes cannot be a parent class.
+- `expose Ui.Text title;` is a field for one that already exists: it is chosen in the editor, and used like one the
+  script made. Nothing chosen is false in a condition (`if (title) { title.show(); }`), and using it is an error.
 
 ## Math
 

@@ -30,7 +30,8 @@ struct AsterLogEntry {
 struct AsterProgram;
 // Clip fields hold a project-relative .anim path (ScriptFieldValue::objectId).
 // String fields hold their text the same way.
-enum class AsterFieldType { Float, Object, Clip, String, Bool }; // the numbers cross the C ABI: add at the end
+// HostObject fields are one of the host's own objects (`expose Ui.Text title;`): a scene id in objectId as well.
+enum class AsterFieldType { Float, Object, Clip, String, Bool, HostObject }; // the numbers cross the C ABI: add at the end
 struct ScriptFieldValue {
     AsterFieldType type = AsterFieldType::Float;
     float number = 0.0f;
@@ -46,7 +47,7 @@ struct AsterExposedField {
     std::string name;
     AsterFieldType type;
     float defaultValue = 0.0f;
-    std::string defaultText; // a string field's default
+    std::string defaultText; // a string field's default; a HostObject field's class, "Ui.Text"
     bool isPublic = false;   // other scripts can import it
 };
 // Byte range [begin, end) in the script source (after any UTF-8 BOM).
@@ -97,6 +98,8 @@ struct AsterInstance {
     std::string className;
     std::unordered_map<std::string, float> fields;
     bool constant = false; // a struct held by a const: its fields cannot be written
+    std::string hostClass; // "Ui.Text": the host keeps this object, `fields` is empty ("" = a script's own class)
+    float hostObject = 0.0f; // ... and the number the host knows it by (0: an exposed field nothing was put in)
 };
 
 // A 3D vector value (vec(x, y, z)); stored on the script state's vector heap like instances.
@@ -121,6 +124,7 @@ struct AsterScriptState {
     std::unordered_map<std::string, uint32_t> stringIds;
     std::unordered_map<std::string, float> timers; // named timers: seconds left (timer / timerFinished)
     std::unordered_map<std::string, float> variables;
+    std::unordered_map<std::string, float> hostObjects; // objects a module always has ("Ui.objective"), once used
     std::unordered_map<std::string, std::string> objectReferences;
     std::unordered_map<std::string, std::string> clips; // clip field -> .anim asset ("" = unassigned)
     std::vector<float> stack;
@@ -135,7 +139,17 @@ struct AsterScriptValue {
 };
 
 // A host function a script may call as Module.function(args).
+//
+// A name with a dot, "Class.member", belongs to a class of the module whose objects the host keeps
+// (`Ui.Text hint = new Ui.Text("Press E"); hint.size = 30; hint.show();`):
+//   "Text.new"    makes one from the arguments and returns the number the host knows it by
+//   "Text.show"   a method: called with that number first, then the arguments
+//   "Text.size"   with minArgs kField, a field: called with the number to read it, with the number and a
+//                 value to write it. kReadOnly: a field scripts cannot write.
+//   "Text.title"  with minArgs kObject, an object the module always has, `Ui.title`: called with nothing,
+//                 it returns the object's number
 struct AsterFunctionRule {
+    static constexpr int kField = -1, kReadOnly = -2, kObject = -3;
     std::string module, name;
     int minArgs = 0, maxArgs = 0;
 };
@@ -233,6 +247,8 @@ public:
                                                              std::vector<AsterLogEntry>& output,
                                                              const AsterModuleRules& modules = {});
     static void initializeFields(const AsterProgram& program, AsterScriptState& state);
+    // A number, set from outside; for a field like `expose Ui.Text title;` it is the host's number for that object.
+    static void setVariable(AsterScriptState& state, const std::string& name, float value);
     // A string variable's text, set and read from outside (the Inspector's exposed string fields).
     static void setText(AsterScriptState& state, const std::string& name, const std::string& text);
     static bool getText(const AsterScriptState& state, const std::string& name, std::string& text);

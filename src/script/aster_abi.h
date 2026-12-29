@@ -38,12 +38,16 @@ typedef struct AsterValue {
 } AsterValue;
 enum { ASTER_VALUE_NUMBER = 0, ASTER_VALUE_TEXT = 1 };
 
-// A host function a script may call as Module.function(args).
+// A host function a script may call as Module.function(args). A name with a dot, "Class.member", is part of
+// a class whose objects the host keeps: "Text.new" makes one and returns its number, and every other member
+// is called with that number first. A field ("Text.size") says so in minArgs: called with the number alone
+// it is read, with a value after it, written. ASTER_MEMBER_OBJECT is an object the module always has.
 typedef struct AsterHostFunction {
     const char* module;
     const char* name;
     int minArgs, maxArgs;
 } AsterHostFunction;
+enum { ASTER_MEMBER_FIELD = -1, ASTER_MEMBER_READ_ONLY = -2, ASTER_MEMBER_OBJECT = -3 };
 
 // What the engine can do for a script (the C form of AsterScriptBindings).
 typedef struct AsterHost {
@@ -134,7 +138,8 @@ ASTER_API void asterDestroyState(AsterRuntimeState* state);
 // Sets the defaults of the program's exposed fields on the state (before the host overrides them).
 ASTER_API int asterInitializeFields(const AsterCompiledProgram* program, AsterRuntimeState* state,
                           char* error, size_t errorSize);
-// Host-side values for an exposed field: a number, text (ABI 4), a scene object id, or a clip asset path.
+// Host-side values for an exposed field: a number (for one of the host's own objects, `expose Ui.Text title;`,
+// the number the host knows it by, never 0), text (ABI 4), a scene object id, or a clip asset path.
 ASTER_API int asterSetVariable(AsterRuntimeState* state, const char* name, float value);
 ASTER_API int asterSetText(AsterRuntimeState* state, const char* name, const char* text);
 ASTER_API int asterSetObjectReference(AsterRuntimeState* state, const char* name, const char* persistentId);
@@ -183,12 +188,12 @@ ASTER_API int asterCallEntry(const AsterHost* host, AsterLibrary* library,
 
 // A program's exposed fields and clip slots, for the Inspector. Call with null to get the count;
 // the strings belong to the program. `type` is 0 float, 1 object, 2 clip,
-// 3 string, 4 bool (a number: 1 or 0).
+// 3 string, 4 bool (a number: 1 or 0), 5 an object of the host's class in defaultText ("Ui.Text").
 typedef struct AsterFieldInfo {
     const char* name;
     int type;
     float defaultValue;
-    const char* defaultText; // a string field's default ("" for the others); ABI 4
+    const char* defaultText; // a string field's default, or type 5's class ("" for the others); ABI 4
 } AsterFieldInfo;
 typedef struct AsterClipSlotInfo {
     const char* slot;

@@ -18,6 +18,21 @@ inline AsterModuleRules commandLineModuleRules() {
     // What the input package asks the host. Here no key is ever down.
     rules.functions = {{"Keyboard", "held", 1, 1}, {"Keyboard", "pressed", 1, 1}, {"Keyboard", "released", 1, 1},
                        {"Keyboard", "bind", 2, 2}, {"Keyboard", "name", 1, 1}};
+    // Texts and images on the screen. Here they are kept but not drawn.
+    for (const std::string kind : {"Text.", "Image."}) {
+        rules.functions.push_back({"Ui", kind + "new", 0, 1});
+        for (const char* method : {"show", "hide", "remove"}) rules.functions.push_back({"Ui", kind + method, 0, 0});
+        for (const char* field : {"x", "y", "width", "color", "fade", "inCutscene"})
+            rules.functions.push_back({"Ui", kind + field, AsterFunctionRule::kField, 0});
+        rules.functions.push_back({"Ui", kind + "visible", AsterFunctionRule::kReadOnly, 0});
+    }
+    for (const char* field : {"Text.text", "Text.size", "Text.align", "Image.picture", "Image.height"})
+        rules.functions.push_back({"Ui", field, AsterFunctionRule::kField, 0});
+    // What the player is on. Here there is one, with no words until the script gives it some.
+    rules.functions.push_back({"Ui", "Objective.objective", AsterFunctionRule::kObject, 0});
+    rules.functions.push_back({"Ui", "Objective.text", AsterFunctionRule::kField, 0});
+    rules.functions.push_back({"Ui", "Objective.number", AsterFunctionRule::kReadOnly, 0});
+    for (const char* method : {"start", "done", "skip", "show"}) rules.functions.push_back({"Ui", std::string("Objective.") + method, 0, 0});
     rules.clipSlots = {"idle", "walk", "run", "turnLeft", "turnRight", "turnLeft180",
                        "turnRight180", "runPivotLeft", "runPivotRight", "runStop",
                        "strafeLeft", "strafeRight"};
